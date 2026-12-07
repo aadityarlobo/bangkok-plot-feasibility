@@ -8,3 +8,5 @@ dist/
 research/samples/
 .claude/
 .vercel/
+app/public/data/
+data/open/
