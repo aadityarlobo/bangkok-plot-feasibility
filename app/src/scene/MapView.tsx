@@ -1,13 +1,14 @@
-// The full-bleed map. Bridges the store to the MapController and the plot handles; the plot is
-// pushed to the map straight from store subscriptions, not through React renders, so dragging
-// stays at frame rate.
+// The full-bleed map. Bridges the store to the MapController, the plot handles and the drawing tools; the
+// plot is pushed to the map straight from store subscriptions, not through React renders, so dragging
+// stays at frame rate. The snapping index is built once, after the site data arrives.
 
 import { useEffect, useRef } from 'react';
 import type { MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { LngLat } from '../types';
+import type { Corner, LngLat } from '../types';
 import type { SiteBundle } from '../data/load';
-import { bboxCentre, makeProjection, ringSelfCrosses } from '../data/geo';
+import { buildSnapIndex, type SnapIndex, type SnapResult } from '../snap/snap';
+import { bboxCentre, lngLatArea, makeProjection, ringSelfCrosses } from '../data/geo';
 import { resolveEdges } from '../data/resolve';
 import { useCaseStore, type CaseState } from '../state/store';
 import { DRAW_MIN_ZOOM, DRAW_ZOOM, useViewStore } from '../state/view';
@@ -18,6 +19,7 @@ import { buildingsOnPlot, crossingBuildings } from './ghosts';
 import { MapController, type Padding } from './MapController';
 import { PLOT_LAYER, type PlotView } from './plotLayers';
 import { PlotHandles } from './PlotHandles';
+import { DrawTools, type DrawPreview } from './DrawTools';
 
 interface Props {
   bundle: SiteBundle | null;
@@ -38,7 +40,16 @@ function crosses(ring: readonly LngLat[]): boolean {
   return ringSelfCrosses(ring.map(proj.toXY));
 }
 
-function plotView(s: CaseState, pointer: LngLat | null): PlotView {
+function plotView(s: CaseState, pointer: LngLat | null, preview: DrawPreview | null): PlotView {
+  if (s.drawing && preview && s.drawWay !== 'corners') {
+    const pts = preview.points;
+    if (preview.roadEdge) {
+      // The road plot being pulled: its frontage in the road colour, the rest as neighbour edges.
+      const edges = pts.length === 2 ? [{ id: 'preview-0', from: pts[0], to: pts[1], kind: 'road' as const }] : pts.map((p, i) => ({ id: `preview-${i}`, from: p, to: pts[(i + 1) % pts.length], kind: i === 0 ? ('road' as const) : ('neighbour' as const) }));
+      return { ring: pts.length >= 3 ? pts : [], edges, draft: [], selectedEdge: null, invalid: false };
+    }
+    return { ring: [], edges: [], draft: [...pts, pts[0]], selectedEdge: null, invalid: false };
+  }
   const ring = s.inputs.plot.map((c) => c.at);
   const details = s.site ? resolveEdges(s.inputs, s.site) : [];
   const draft = s.drawing ? s.draft.map((c) => c.at) : [];
@@ -51,12 +62,18 @@ function plotView(s: CaseState, pointer: LngLat | null): PlotView {
   };
 }
 
+function isRoadKind(r: SnapResult): boolean {
+  return r.kind === 'road-edge' || r.kind === 'road-line';
+}
+
 export function MapView({ bundle, theme, padding, onController }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const controller = useRef<MapController | null>(null);
   const firstTheme = useRef(theme);
   const firstSetup = useRef({ bundle, padding, onController });
   const dimension = useCaseStore((s) => s.dimension);
+  const bundleRef = useRef(bundle);
+  const snapIndex = useRef<SnapIndex | null>(null);
 
   useEffect(() => {
     const el = box.current;
@@ -69,11 +86,56 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     const { map } = ctl;
     const store = useCaseStore.getState;
     let pointer: LngLat | null = null;
+    let preview: DrawPreview | null = null;
+
+    /** The snapping index, built on first use if the idle build has not run yet. */
+    const getIndex = (): SnapIndex | null => {
+      const b = bundleRef.current;
+      if (!snapIndex.current && b) snapIndex.current = buildSnapIndex(b.site, b.roadAreas);
+      return snapIndex.current;
+    };
+    const tools = new DrawTools(map, getIndex, (p) => {
+      preview = p;
+      ctl.setPlot(plotView(store(), pointer, preview));
+    });
+    // For the headless checks only: the drawing tools (pointer-move timing) and the plot as the app reads it.
+    if (import.meta.env.DEV) {
+      const w = window as unknown as Record<string, unknown>;
+      w.__draw = tools;
+      w.__plot = () => {
+        const s = store();
+        const ring = s.inputs.plot.map((c) => c.at);
+        return { ring, area: ring.length >= 3 ? lngLatArea(ring) : null, shape: s.shape?.kind ?? null, deed: s.deedArea, drawing: s.drawing, way: s.drawWay, edges: s.site ? resolveEdges(s.inputs, s.site).map((d) => ({ kind: d.kind, road: d.road?.name ?? null, roadKey: d.roadKey, width: d.width, length: d.length })) : [] };
+      };
+    }
+
+    const screenOf = (at: LngLat) => {
+      const p = map.project(at);
+      return { x: p.x, y: p.y };
+    };
+    /** Snaps a dragged corner (raw pointer position); the snapped point is never fed back in as the next raw point. */
+    const snapDragged = (id: string, raw: LngLat, alt: boolean): LngLat => {
+      const s = store();
+      const corners: Corner[] = s.drawing ? s.draft : s.inputs.plot;
+      const i = corners.findIndex((c) => c.id === id);
+      if (i < 0) return raw;
+      const hit = tools.snapCorner(raw, { ring: corners.map((c) => c.at), movingIndex: i, closed: !s.drawing }, alt);
+      tools.showSnap(hit ? hit.at : null, hit ? hit.label : null, hit ? screenOf(raw) : null, hit && isRoadKind(hit) ? 'road' : 'other');
+      return hit ? hit.at : raw;
+    };
 
     const handles = new PlotHandles(map, {
       beginDrag: (id) => store().beginDrag(id),
-      drag: (id, at) => store().dragCorner(id, at),
-      endDrag: (id) => store().endDrag(id),
+      drag: (id, raw, alt) => {
+        const t0 = performance.now();
+        store().dragCorner(id, snapDragged(id, raw, alt));
+        tools.lastMoveMs = performance.now() - t0;
+      },
+      endDrag: (id) => {
+        tools.hideSnap();
+        store().endDrag(id);
+      },
+      beginInsertDrag: (afterId, at) => store().beginInsertDrag(afterId, at),
       activate: (id) => {
         const s = store();
         if (s.drawing && s.draft.length >= 3 && s.draft[0].id === id) s.finishDrawing();
@@ -86,7 +148,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
 
     const draw = () => {
       const s = store();
-      ctl.setPlot(plotView(s, pointer));
+      ctl.setPlot(plotView(s, pointer, preview));
       const corners = s.drawing ? s.draft : s.inputs.plot;
       const details = s.site && !s.drawing ? resolveEdges(s.inputs, s.site) : [];
       handles.update({
@@ -121,6 +183,15 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       // Ghosting re-filters 10,000 buildings, so it waits for the drag to end.
       if (!s.dragging && (s.inputs.plot !== prev.inputs.plot || s.dragging !== prev.dragging || s.site !== prev.site)) ghosts(s);
       const fit = s.fitRequest !== prev.fitRequest && s.inputs.plot.length >= 3;
+      if (s.drawing !== prev.drawing || s.drawWay !== prev.drawWay) {
+        // A new way, or the end of drawing: nothing half-pulled stays on the map.
+        tools.resetRoad();
+        tools.hideSnap();
+        if (preview) {
+          preview = null;
+          draw();
+        }
+      }
       if (s.drawing !== prev.drawing) {
         // Drawing looks straight down on flat buildings. Corners are placed at street level: drawing from a
         // zoomed-out map first flies in. Cancel puts the camera back; Finish frames the plot below.
@@ -142,10 +213,27 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       }
     });
 
+    /** Places a corner at `raw` (snapped unless Alt or the Snap switch says no); the first corner closes the outline. */
+    const placeCorner = (raw: LngLat, alt: boolean, touch: boolean) => {
+      const s = store();
+      if (map.getZoom() < DRAW_MIN_ZOOM) return;
+      const hit = tools.snapCorner(raw, { ring: s.draft.map((c) => c.at) }, alt);
+      if (hit && hit.kind === 'plot-corner' && s.draft.length >= 3 && hit.at[0] === s.draft[0].at[0] && hit.at[1] === s.draft[0].at[1]) {
+        s.finishDrawing();
+        return;
+      }
+      s.addCorner(hit ? hit.at : raw);
+      if (hit && touch) tools.flashSnap(hit.at, hit.label, isRoadKind(hit) ? 'road' : 'other');
+    };
+
     const onClick = (e: MapMouseEvent) => {
       const s = store();
       if (s.drawing) {
-        if (map.getZoom() >= DRAW_MIN_ZOOM) s.addCorner([e.lngLat.lng, e.lngLat.lat]);
+        const raw: LngLat = [e.lngLat.lng, e.lngLat.lat];
+        const touch = typeof TouchEvent !== 'undefined' && e.originalEvent instanceof TouchEvent;
+        if (s.drawWay === 'corners') placeCorner(raw, e.originalEvent.altKey, touch || (e.originalEvent as PointerEvent).pointerType === 'touch');
+        else if (s.drawWay === 'building') tools.buildingPress(raw);
+        // "From the road" reads the pointer itself (DrawTools), so a drag along the road does not pan the map.
         return;
       }
       const hit = map.getLayer(PLOT_LAYER.hit) ? map.queryRenderedFeatures(e.point, { layers: [PLOT_LAYER.hit] })[0] : undefined;
@@ -155,8 +243,15 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     const onMove = (e: MapMouseEvent) => {
       const s = store();
       if (s.drawing) {
-        pointer = [e.lngLat.lng, e.lngLat.lat];
-        ctl.setPlot(plotView(s, pointer));
+        const t0 = performance.now();
+        const raw: LngLat = [e.lngLat.lng, e.lngLat.lat];
+        if (s.drawWay === 'corners') {
+          const hit = map.getZoom() >= DRAW_MIN_ZOOM ? tools.snapCorner(raw, { ring: s.draft.map((c) => c.at) }, e.originalEvent.altKey) : null;
+          pointer = hit ? hit.at : raw;
+          tools.showSnap(hit ? hit.at : null, hit ? hit.label : null, hit ? { x: e.point.x, y: e.point.y } : null, hit && isRoadKind(hit) ? 'road' : 'other');
+          ctl.setPlot(plotView(s, pointer, preview));
+          tools.lastMoveMs = performance.now() - t0;
+        } else if (s.drawWay === 'building') tools.buildingMove(raw);
       } else if (map.getLayer(PLOT_LAYER.hit)) {
         const over = map.queryRenderedFeatures(e.point, { layers: [PLOT_LAYER.hit] }).length > 0;
         map.getCanvas().style.cursor = over ? 'pointer' : '';
@@ -164,8 +259,53 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     };
     const onOut = () => {
       pointer = null;
-      if (store().drawing) ctl.setPlot(plotView(store(), null));
+      const s = store();
+      if (s.drawing && s.drawWay === 'corners') {
+        tools.hideSnap();
+        ctl.setPlot(plotView(s, null, preview));
+      }
     };
+
+    // Keyboard: with the map focused while drawing, Space (and Enter, except to close a corner outline)
+    // presses at the cross in the middle of the open map; the arrow keys move the map under it.
+    const container = map.getCanvasContainer();
+    const crossPoint = () => {
+      const c = ctl.freeCentre();
+      const ll = map.unproject([c.x, c.y]);
+      return { raw: [ll.lng, ll.lat] as LngLat, pt: c };
+    };
+    // Shown only for keyboard focus (focus-visible), never after a mouse press on the map.
+    const keyFocus = () => document.activeElement === map.getCanvas() && map.getCanvas().matches(':focus-visible');
+    const showCross = () => tools.setCross(store().drawing && keyFocus() ? ctl.freeCentre() : null);
+    const onKey = (e: KeyboardEvent) => {
+      const s = store();
+      if (!s.drawing || e.target !== map.getCanvas()) return;
+      const space = e.key === ' ';
+      const enter = e.key === 'Enter';
+      if (!space && !enter) return;
+      if (enter && s.drawWay === 'corners') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const { raw, pt } = crossPoint();
+      if (s.drawWay === 'corners') placeCorner(raw, false, true);
+      else if (s.drawWay === 'building') tools.buildingPress(raw);
+      else tools.roadPress(raw, pt);
+    };
+    const onKeyMove = () => {
+      showCross();
+      const s = store();
+      if (!s.drawing || !keyFocus()) return;
+      const { raw, pt } = crossPoint();
+      if (s.drawWay === 'road') tools.roadMove(raw, pt);
+      else if (s.drawWay === 'building') tools.buildingMove(raw);
+    };
+    container.addEventListener('keydown', onKey, { capture: true });
+    map.getCanvas().addEventListener('focus', showCross);
+    map.getCanvas().addEventListener('blur', showCross);
+    map.on('moveend', onKeyMove);
+    const unsubCross = useCaseStore.subscribe((s, prev) => {
+      if (s.drawing !== prev.drawing) showCross();
+    });
     const onZoom = () => {
       const z = Math.round(map.getZoom() * 10) / 10;
       if (z !== useViewStore.getState().zoom) useViewStore.getState().setZoom(z);
@@ -182,6 +322,10 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     return () => {
       setup.onController(null);
       unsubscribe();
+      unsubCross();
+      container.removeEventListener('keydown', onKey, { capture: true });
+      map.off('moveend', onKeyMove);
+      tools.destroy();
       handles.destroy();
       ctl.destroy();
       controller.current = null;
@@ -191,7 +335,21 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
 
   useEffect(() => controller.current?.setTheme(theme), [theme]);
   useEffect(() => {
-    if (bundle) controller.current?.setSite(bundle);
+    bundleRef.current = bundle;
+    if (!bundle) return;
+    controller.current?.setSite(bundle);
+    // Build the snapping index once, when the browser is idle after the data arrives.
+    if (snapIndex.current) return;
+    const build = () => {
+      if (!snapIndex.current && bundleRef.current === bundle) snapIndex.current = buildSnapIndex(bundle.site, bundle.roadAreas);
+    };
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    const handle = idle ? idle(build, { timeout: 2000 }) : window.setTimeout(build, 300);
+    return () => {
+      const cancel = (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback;
+      if (idle && cancel) cancel(handle);
+      else window.clearTimeout(handle);
+    };
   }, [bundle]);
   useEffect(() => controller.current?.setPadding(padding), [padding]);
   useEffect(() => controller.current?.setDimension(dimension), [dimension]);

@@ -468,6 +468,17 @@ export class MapController {
     if (!same) this.refit();
   }
 
+  /** The middle of the part of the map no panel covers, in pixels from the map's top left. */
+  freeCentre(): { x: number; y: number } {
+    const canvas = this.map.getCanvas();
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+    const p = this.padding;
+    const x = p.left + p.right < W - 80 ? p.left + (W - p.left - p.right) / 2 : W / 2;
+    const y = p.top + p.bottom < H - 80 ? p.top + (H - p.top - p.bottom) / 2 : H / 2;
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+
   /** Height of the tallest thing drawn on the plot, m; a fit keeps it in view. */
   setFrameHeight(h: number): void {
     if (Math.abs(h - this.frameHeight) < 0.5) return;

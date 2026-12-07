@@ -1,20 +1,50 @@
-// Shown over the map while drawing: what to do next or what is wrong, Finish and Cancel. Finish stays
-// disabled, with the reason, until the outline is closed, inside the zone and within the size limits.
+// Shown over the map while drawing: what to do next or what is wrong, and the way out.
+// Corner by corner: Finish stays disabled, with the reason, until the outline is closed, inside the zone and
+// within the size limits; the Snap switch turns corner snapping off (as holding Alt does).
+// From the road: the step (start, frontage, depth), a hint when something is refused or the road bends,
+// Back and Cancel. From a building: what to press, and Cancel.
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useCaseStore } from '../state/store';
-import { useViewStore } from '../state/view';
+import { DRAW_MIN_ZOOM, useViewStore } from '../state/view';
 import { useResultsStore } from '../state/results';
 import { drawState } from '../state/drawCheck';
+import { useDrawFlow, type RoadStep } from '../state/drawFlow';
+
+const coarse = (): boolean => window.matchMedia('(pointer: coarse)').matches;
+
+function roadText(step: RoadStep): string {
+  const touch = coarse();
+  if (step === 'start') return touch ? 'Tap the road edge where the plot starts.' : 'Press the road edge where the plot starts.';
+  if (step === 'frontage') return touch ? 'Tap where the frontage ends along the road.' : 'Move along the road and press where the frontage ends.';
+  return touch ? 'Tap how far the plot goes back from the road.' : 'Move into the block and press to set the depth.';
+}
+
+/** The Snap switch: on by default; holding Alt does the same for one move. */
+export function SnapSwitch({ compact = false }: { compact?: boolean }) {
+  const on = useCaseStore((s) => s.snapOn);
+  const id = useId();
+  return (
+    <label className={`switch snap-switch${compact ? ' is-compact' : ''}`} htmlFor={id} title="Pull corners onto road and building lines. Hold Alt to place freely.">
+      <span className="switch-label">Snap</span>
+      <input id={id} type="checkbox" role="switch" checked={on} onChange={(e) => useCaseStore.getState().setSnapOn(e.target.checked)} />
+      <span className="switch-track" aria-hidden="true" />
+    </label>
+  );
+}
 
 export function DrawBar() {
   const drawing = useCaseStore((s) => s.drawing);
+  const way = useCaseStore((s) => s.drawWay);
   const draft = useCaseStore((s) => s.draft);
   const zone = useCaseStore((s) => s.site?.zone ?? null);
   const zoom = useViewStore((s) => s.zoom);
   const orbitUsed = useViewStore((s) => s.orbitUsed);
   const dimension = useCaseStore((s) => s.dimension);
   const hasResult = useResultsStore((s) => s.result?.tracks != null);
+  const step = useDrawFlow((s) => s.step);
+  const hint = useDrawFlow((s) => s.hint);
+  const problem = useDrawFlow((s) => s.problem);
   const id = useId();
   const [tip, setTip] = useState(false);
   const was = useRef(drawing);
@@ -31,18 +61,51 @@ export function DrawBar() {
     if (tip) {
       return (
         <div className="draw-bar glass is-tip" role="status">
-          <p className="draw-text">Drag a corner to move it; tap an edge's middle dot to add one.</p>
+          <p className="draw-text">Drag a corner to move it; drag or tap an edge's middle dot to add one.</p>
         </div>
       );
     }
     // Once a result is shown in 3D, until the first drag that turns the view (this session only).
     return hasResult && dimension === '3d' && !orbitUsed ? (
       <div className="draw-bar glass is-tip" role="status">
-        <p className="draw-text">{window.matchMedia('(pointer: coarse)').matches ? 'Drag to turn the view. Use two fingers to move the map.' : 'Drag to turn the view. Right-drag to move the map.'}</p>
+        <p className="draw-text">{coarse() ? 'Drag to turn the view. Use two fingers to move the map.' : 'Drag to turn the view. Right-drag to move the map.'}</p>
       </div>
     ) : null;
   }
   const s = useCaseStore.getState;
+  const cancel = (
+    <button type="button" className="button" onClick={() => s().cancelDrawing()}>
+      Cancel
+    </button>
+  );
+
+  if (way !== 'corners') {
+    const tooFar = zoom < DRAW_MIN_ZOOM;
+    const text = tooFar ? 'Zoom in to a street first.' : way === 'road' ? roadText(step) : coarse() ? 'Tap a building to start from its outline.' : 'Press a building to start from its outline.';
+    return (
+      <div className="draw-bar glass" role="status">
+        <div className="draw-lines">
+          <p className="draw-text" aria-live="polite">
+            {text}
+          </p>
+          {hint && !tooFar ? (
+            <p className={`draw-hint${problem ? ' is-fail' : ''}`} aria-live="polite">
+              {hint}
+            </p>
+          ) : null}
+        </div>
+        <div className="draw-actions">
+          {way === 'road' && step !== 'start' ? (
+            <button type="button" className="button" onClick={() => useDrawFlow.getState().back()}>
+              Back
+            </button>
+          ) : null}
+          {cancel}
+        </div>
+      </div>
+    );
+  }
+
   const st = drawState(
     draft.map((c) => c.at),
     zoom,
@@ -59,12 +122,11 @@ export function DrawBar() {
         </p>
       ) : null}
       <div className="draw-actions">
+        <SnapSwitch compact />
         <button type="button" className="button is-primary" onClick={() => s().finishDrawing()} disabled={st.blocked !== null} aria-describedby={st.blocked ? id : undefined} title={st.blocked ?? undefined}>
           Finish
         </button>
-        <button type="button" className="button" onClick={() => s().cancelDrawing()}>
-          Cancel
-        </button>
+        {cancel}
       </div>
     </div>
   );

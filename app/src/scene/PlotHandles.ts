@@ -1,6 +1,8 @@
 // Corner and edge-midpoint handles for drawing the plot, as DOM markers over the map:
 // 44 px touch targets, mouse, touch and pen through pointer events, and keyboard
 // (arrows nudge 0.5 m, Shift for 5 m; Delete removes; Enter selects, or closes on the first corner).
+// Dragging passes the raw pointer position and whether Alt is held; the caller snaps it. An edge's middle
+// dot adds a corner when pressed, or when dragged adds one and drags it.
 
 import { Marker, type Map as MlMap } from 'maplibre-gl';
 import type { Corner, LngLat } from '../types';
@@ -8,8 +10,11 @@ import { makeProjection } from '../data/geo';
 
 export interface HandleCallbacks {
   beginDrag(id: string): void;
-  drag(id: string, at: LngLat): void;
+  /** `at` is the raw pointer position; `alt` is true while Alt is held (snapping off). */
+  drag(id: string, at: LngLat, alt: boolean): void;
   endDrag(id: string): void;
+  /** Adds a corner on the edge starting at `afterId` and starts dragging it; returns its id. */
+  beginInsertDrag(afterId: string, at: LngLat): string;
   /** A press without a drag, or Enter. */
   activate(id: string): void;
   remove(id: string): void;
@@ -112,9 +117,10 @@ export class PlotHandles {
     let dragging = false;
     let frame = 0;
     let pending: LngLat | null = null;
+    let alt = false;
     const flush = () => {
       frame = 0;
-      if (pending) this.cb.drag(id, pending);
+      if (pending) this.cb.drag(id, pending, alt);
       pending = null;
     };
 
@@ -135,6 +141,7 @@ export class PlotHandles {
         this.cb.beginDrag(id);
       }
       pending = this.lngLatAt(e);
+      alt = e.altKey;
       if (!frame) frame = requestAnimationFrame(flush);
     });
     const finish = (e: PointerEvent, cancelled: boolean) => {
@@ -190,9 +197,58 @@ export class PlotHandles {
     el.className = 'map-handle is-mid';
     el.innerHTML = '<span aria-hidden="true"></span>';
     stopMapGestures(el);
-    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    let start: { x: number; y: number } | null = null;
+    let dragId: string | null = null;
+    let dragged = false;
+    let frame = 0;
+    let pending: LngLat | null = null;
+    let alt = false;
+    const flush = () => {
+      frame = 0;
+      if (pending && dragId) this.cb.drag(dragId, pending, alt);
+      pending = null;
+    };
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      start = { x: e.clientX, y: e.clientY };
+      dragId = null;
+      dragged = false;
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      if (!dragId && Math.hypot(e.clientX - start.x, e.clientY - start.y) < DRAG_THRESHOLD_PX) return;
+      if (!dragId) {
+        const ll = marker.getLngLat();
+        dragId = this.cb.beginInsertDrag(id, [ll.lng, ll.lat]);
+        dragged = true;
+      }
+      pending = this.lngLatAt(e);
+      alt = e.altKey;
+      if (!frame) frame = requestAnimationFrame(flush);
+    });
+    const finish = (e: PointerEvent) => {
+      if (!start) return;
+      start = null;
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      if (dragId) {
+        if (frame) cancelAnimationFrame(frame);
+        flush();
+        this.cb.endDrag(dragId);
+        dragId = null;
+      }
+    };
+    el.addEventListener('pointerup', finish);
+    el.addEventListener('pointercancel', finish);
     el.addEventListener('click', (e) => {
       e.stopPropagation();
+      // A drag already added its corner; a plain press or Enter adds one at the middle.
+      if (dragged) {
+        dragged = false;
+        return;
+      }
       const ll = marker.getLngLat();
       this.cb.insert(id, [ll.lng, ll.lat]);
     });

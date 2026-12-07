@@ -4,12 +4,16 @@
 import { create } from 'zustand';
 import { DEFAULT_INPUTS, type CaseInputs, type Corner, type EdgeInput, type EdgeKind, type LngLat, type SiteData } from '../types';
 import { resolveEdges, UNTOUCHED } from '../data/resolve';
-import { insertCorner as splitEdge, mergeCloseCorners, moveCorner, nearNeighbour, newCornerId, removeCorner as mergeAt, snapToLinkGrid } from './plotEdits';
+import { cornersFrom, insertCorner as splitEdge, mergeCloseCorners, moveCorner, nearNeighbour, newCornerId, removeCorner as mergeAt, snapToLinkGrid } from './plotEdits';
+import { fitArea, MAX_SIDE_M, MIN_SIDE_M, rectCorners, samePlot, withIds, type PlotShape, type RectFrame } from './roadRect';
 import { readThemePreference, saveThemePreference, type ThemePreference } from './theme';
 import { drawState } from './drawCheck';
 import { DRAW_MIN_ZOOM } from './view';
 
 export type Dimension = '2d' | '3d';
+
+/** The three ways to make a plot: along the road, corner by corner, or from a building's outline. */
+export type DrawWay = 'road' | 'corners' | 'building';
 
 /** The settings that are not part of the outline: everything in CaseInputs except plot, edges and widths. */
 export type CaseSettings = Omit<CaseInputs, 'plot' | 'edges' | 'roadWidths' | 'plannedWidths'>;
@@ -21,6 +25,9 @@ interface Snapshot {
   plannedWidths: Record<string, number>;
   draft: Corner[];
   drawing: boolean;
+  drawWay: DrawWay;
+  shape: PlotShape | null;
+  deedArea: number | null;
 }
 
 export interface CaseState {
@@ -29,6 +36,18 @@ export interface CaseState {
   /** Corners placed while drawing, before the outline is closed. */
   draft: Corner[];
   drawing: boolean;
+  /** How the plot is being made while `drawing`. */
+  drawWay: DrawWay;
+  /**
+   * How the plot was made, when it came from the road or a building. Kept through hand edits; the road
+   * rectangle can be reshaped by its numbers only while the outline is still exactly `shape.plot`.
+   * Not part of the link.
+   */
+  shape: PlotShape | null;
+  /** The area on the title deed, sq m, typed by the user for comparison. Not part of the link. */
+  deedArea: number | null;
+  /** Corner snapping (the Snap switch; Alt turns it off for one move). */
+  snapOn: boolean;
   /** True while a corner is being dragged; the camera never refits then. */
   dragging: boolean;
   selectedCorner: string | null;
@@ -46,8 +65,21 @@ export interface CaseState {
   future: Snapshot[];
 
   setSite(site: SiteData): void;
-  startDrawing(): void;
+  startDrawing(way?: DrawWay): void;
+  /** Leaves drawing and puts back the plot from before it started. */
   cancelDrawing(): void;
+  /** Makes the plot from the road: a rectangle on a frontage (from the road plot tool). */
+  makeRoadPlot(frame: RectFrame, frontage: number, depth: number, roadId: string): void;
+  /** Makes the plot from a building's surveyed outline. */
+  makeBuildingPlot(points: readonly LngLat[]): void;
+  /** Reshapes an untouched road rectangle about its road edge. */
+  setFrontage(m: number): void;
+  setDepth(m: number): void;
+  /** Sets the deed area (null clears it); an untouched road rectangle takes the depth that gives it. */
+  setDeedArea(sqm: number | null): void;
+  setSnapOn(on: boolean): void;
+  /** Adds a corner on an edge and starts dragging it (dragging an edge's middle dot); one undo step. */
+  beginInsertDrag(afterId: string, at: LngLat): string;
   addCorner(at: LngLat): void;
   finishDrawing(): void;
   beginDrag(id: string): void;
@@ -75,17 +107,25 @@ export interface CaseState {
 }
 
 const HISTORY_LIMIT = 200;
+
+/** The road rectangle the plot still is, or null once it was edited by hand (or was never one). */
+export function untouchedRoadShape(s: Pick<CaseState, 'shape' | 'inputs'>): Extract<PlotShape, { kind: 'road' }> | null {
+  const sh = s.shape;
+  return sh && sh.kind === 'road' && samePlot(sh.plot, s.inputs.plot) ? sh : null;
+}
 /** Repeated edits with the same tag inside this window are one undo step (typing, nudging). */
 const COALESCE_MS = 1200;
 
 export const useCaseStore = create<CaseState>()((set, get) => {
   let lastTag: string | null = null;
   let lastAt = 0;
+  /** Length of the undo history when drawing started: Cancel goes back to that point. */
+  let drawBase: number | null = null;
 
   const snapshot = (): Snapshot => {
     const s = get();
     const { plot, edges, roadWidths, plannedWidths } = s.inputs;
-    return { plot, edges, roadWidths, plannedWidths, draft: s.draft, drawing: s.drawing };
+    return { plot, edges, roadWidths, plannedWidths, draft: s.draft, drawing: s.drawing, drawWay: s.drawWay, shape: s.shape, deedArea: s.deedArea };
   };
 
   /** Saves the current state for undo before an edit. */
@@ -106,6 +146,9 @@ export const useCaseStore = create<CaseState>()((set, get) => {
       inputs: { ...s.inputs, plot: snap.plot, edges: snap.edges, roadWidths: snap.roadWidths, plannedWidths: snap.plannedWidths },
       draft: snap.draft,
       drawing: snap.drawing,
+      drawWay: snap.drawWay,
+      shape: snap.shape,
+      deedArea: snap.deedArea,
       dragging: false,
     }));
   };
@@ -119,11 +162,37 @@ export const useCaseStore = create<CaseState>()((set, get) => {
 
   const setEdge = (cornerId: string, edge: EdgeInput) => patchInputs({ edges: { ...get().inputs.edges, [cornerId]: edge } });
 
+  /** Puts a finished plot in place of the drawing, frames it and starts its results afresh. */
+  const placePlot = (plot: Corner[], shape: PlotShape | null) => {
+    record();
+    drawBase = null;
+    set((s) => ({
+      drawing: false,
+      draft: [],
+      inputs: { ...s.inputs, plot, edges: {} },
+      shape,
+      selectedCorner: null,
+      selectedEdge: null,
+      fitRequest: s.fitRequest + 1,
+      plotSerial: s.plotSerial + 1,
+    }));
+  };
+
+  /** Replaces an untouched road rectangle's corners, keeping their ids. */
+  const reshape = (sh: Extract<PlotShape, { kind: 'road' }>, points: LngLat[], frontage: number, depth: number) => {
+    const plot = withIds(points, sh.plot.map((c) => c.id));
+    set((s) => ({ inputs: { ...s.inputs, plot }, shape: { ...sh, frontage, depth, plot } }));
+  };
+
   return {
     site: null,
     inputs: DEFAULT_INPUTS,
     draft: [],
     drawing: false,
+    drawWay: 'corners',
+    shape: null,
+    deedArea: null,
+    snapOn: true,
     dragging: false,
     selectedCorner: null,
     selectedEdge: null,
@@ -137,15 +206,76 @@ export const useCaseStore = create<CaseState>()((set, get) => {
 
     setSite: (site) => set({ site }),
 
-    startDrawing: () => {
+    startDrawing: (way = 'corners') => {
+      if (get().drawing) {
+        // Switching ways mid-drawing: start the new way afresh, keeping Cancel's way back.
+        set({ drawWay: way, draft: [], selectedCorner: null, selectedEdge: null });
+        return;
+      }
+      drawBase = get().past.length;
       record();
-      set((s) => ({ drawing: true, draft: [], inputs: { ...s.inputs, plot: [], edges: {} }, selectedCorner: null, selectedEdge: null }));
+      set((s) => ({ drawing: true, drawWay: way, draft: [], inputs: { ...s.inputs, plot: [], edges: {} }, selectedCorner: null, selectedEdge: null }));
     },
 
     cancelDrawing: () => {
-      if (!get().drawing) return;
+      const s = get();
+      if (!s.drawing) return;
+      const base = drawBase;
+      drawBase = null;
+      const before = base !== null ? s.past[base] : undefined;
+      if (before && !before.drawing) {
+        // Back to the plot from before drawing; the drawing steps leave the history.
+        set({ past: s.past.slice(0, base as number), future: [], selectedCorner: null });
+        restore(before);
+        return;
+      }
       record();
       set({ drawing: false, draft: [], selectedCorner: null });
+    },
+
+    makeRoadPlot: (frame, frontage, depth, roadId) => {
+      const plot = cornersFrom(rectCorners(frame, frontage, depth));
+      placePlot(plot, { kind: 'road', frame, frontage, depth, roadId, plot });
+    },
+
+    makeBuildingPlot: (points) => {
+      const plot = cornersFrom(points);
+      placePlot(plot, { kind: 'building', plot });
+    },
+
+    setFrontage: (m) => {
+      const sh = untouchedRoadShape(get());
+      if (!sh || !(m >= MIN_SIDE_M && m <= MAX_SIDE_M)) return;
+      record('frontage');
+      reshape(sh, rectCorners(sh.frame, m, sh.depth), m, sh.depth);
+    },
+
+    setDepth: (m) => {
+      const sh = untouchedRoadShape(get());
+      if (!sh || !(m >= MIN_SIDE_M && m <= MAX_SIDE_M)) return;
+      record('depth');
+      reshape(sh, rectCorners(sh.frame, sh.frontage, m), sh.frontage, m);
+    },
+
+    setDeedArea: (sqm) => {
+      const value = sqm !== null && sqm > 0 ? sqm : null;
+      if (value === get().deedArea) return;
+      record('deed');
+      const sh = untouchedRoadShape(get());
+      set({ deedArea: value });
+      if (!sh || value === null) return;
+      const fit = fitArea(sh.frame, sh.frontage, value);
+      if (fit) reshape(sh, fit.corners, sh.frontage, fit.depth);
+    },
+
+    setSnapOn: (snapOn) => set({ snapOn }),
+
+    beginInsertDrag: (afterId, at) => {
+      record();
+      const { parts, id } = splitEdge(get().inputs, afterId, at);
+      patchInputs(parts);
+      set({ selectedCorner: id, selectedEdge: null, dragging: true });
+      return id;
     },
 
     addCorner: (at) => {
@@ -159,15 +289,7 @@ export const useCaseStore = create<CaseState>()((set, get) => {
       if (!drawing || draft.length < 3) return;
       // Enter and the first corner close the outline only when Finish would be allowed.
       if (drawState(draft.map((c) => c.at), DRAW_MIN_ZOOM, site?.zone ?? null).blocked !== null) return;
-      record();
-      set((s) => ({
-        drawing: false,
-        draft: [],
-        inputs: { ...s.inputs, plot: draft, edges: {} },
-        selectedCorner: null,
-        fitRequest: s.fitRequest + 1,
-        plotSerial: s.plotSerial + 1,
-      }));
+      placePlot(draft, null);
     },
 
     beginDrag: (id) => {
@@ -221,10 +343,13 @@ export const useCaseStore = create<CaseState>()((set, get) => {
 
     clearPlot: () => {
       record();
+      drawBase = null;
       set((s) => ({
         inputs: { ...s.inputs, plot: [], edges: {}, roadWidths: {}, plannedWidths: {} },
         draft: [],
         drawing: false,
+        shape: null,
+        deedArea: null,
         selectedCorner: null,
         selectedEdge: null,
       }));
@@ -281,6 +406,7 @@ export const useCaseStore = create<CaseState>()((set, get) => {
 
     loadCase: (given, note = null) => {
       record();
+      drawBase = null;
       // Every corner on the link grid, whatever the caller passed (see snapToLinkGrid).
       const loaded = { ...given, plot: given.plot.map((c) => ({ id: c.id, at: snapToLinkGrid(c.at) })) };
       // A link can carry corners closer than the merge distance; merge them now, as a drag would on release.
@@ -291,6 +417,8 @@ export const useCaseStore = create<CaseState>()((set, get) => {
         inputs,
         draft: [],
         drawing: false,
+        shape: null,
+        deedArea: null,
         dragging: false,
         selectedCorner: null,
         selectedEdge: null,
