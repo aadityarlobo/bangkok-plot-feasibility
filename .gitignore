@@ -1,0 +1,10 @@
+private/
+BRIEF.md
+node_modules/
+dist/
+.vite/
+*.log
+.env*
+research/samples/
+.claude/
+.vercel/
