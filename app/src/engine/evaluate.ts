@@ -11,7 +11,7 @@ import { mpolyArea, polyArea } from './geom';
 import type { MPoly } from './geom';
 import { heightAtSetback } from './height';
 import { ruleRows } from './rows';
-import { areaDown, areaR, h1, r2 } from './round';
+import { areaDown, areaR, fmtInt, h1, r2 } from './round';
 import { lowriseTrack, towerTrack } from './tracks';
 import type { TrackBuild } from './tracks';
 import type { Attribution, BonusFacts, Design, EngineResult, Limit, Note, PlotFacts, Problem, TrackId, TrackResult } from './types';
@@ -184,6 +184,22 @@ export function settleSmallTowers(env: Env, tower: TrackBuild, low: TrackBuild):
   return { ...tower, designs, stops, fill: designs[0].available ? tower.fill : [] };
 }
 
+/**
+ * A track that is allowed but offers no design says why in plain words (the tower's frontage and setbacks can
+ * allow a tower while every tower design is dropped as too small or fails a rule).
+ */
+export function explainEmpty(t: TrackBuild): TrackBuild {
+  if (!t.allowed || t.reasons.length || t.designs.some((d) => d.available && d.valid)) return t;
+  const what = t.id === 'tower' ? 'A tower is allowed here by its frontage and setbacks, but no tower design is offered.' : 'No low-rise design is offered.';
+  if (t.id === 'tower' && t.designs.every((d) => d.reasons.includes(SMALL_TOWER_REASON))) {
+    return { ...t, reasons: [`${what} Under the tower rules each design stays under ${RULES['B-HR'].params.heightThreshold} m and under ${fmtInt(RULES['B-XL'].params.areaThreshold)} sq m, so it would be a low building, not a tower. See the low-rise designs.`] };
+  }
+  const own = t.designs.filter((d) => d.reasons.length);
+  const distinct = [...new Set(own.map((d) => d.reasons[0]))];
+  const why = distinct.length === 1 ? distinct[0] : own.map((d) => `${d.name}: ${d.reasons[0]}`).join(' ');
+  return { ...t, reasons: [`${what} ${why}`.trim()] };
+}
+
 function bonusFacts(env: Env): BonusFacts | null {
   const pct = env.input.bonusPct;
   if (pct <= 0) return null;
@@ -201,8 +217,8 @@ export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
   if (problems.length) return invalid(input, problems);
   try {
     const env = buildEnv(input, site);
-    const low = lowriseTrack(env);
-    const tower = settleSmallTowers(env, towerTrack(env), low);
+    const low = explainEmpty(lowriseTrack(env));
+    const tower = explainEmpty(settleSmallTowers(env, towerTrack(env), low));
     const offered = (t: TrackBuild): boolean => t.allowed && t.designs.some((d) => d.available && d.valid);
     const main = offered(tower) || (tower.allowed && !offered(low)) ? tower : low;
     const causes = {

@@ -26,6 +26,8 @@ const FACADE = RULES['B-FACADE'].params;
 const OFFICE = RULES['Z-USE-OFFICE'].params;
 /** Area comparisons on finished plates allow this much for the round trip through longitude and latitude and the 1 mm grid, sq m. */
 const AREA_TOL = 0.01;
+/** The slope row's area-measured limit is searched upward by doubling steps, at most this many. */
+const AREA_LIMIT_DOUBLINGS = 16;
 
 export interface DesignDraft {
   id: DesignId;
@@ -159,12 +161,29 @@ const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 function limitOf(env: Env, s: Stop, cap: Cap, gfa: number, floors: number, ground: number, open: OpenSpaceFacts, plantedReq: number): Limit {
   const unusedArea = Math.max(0, cap.disp - gfa);
   const lost = `${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} cannot be used`;
+  const n = `${floors} floor${floors === 1 ? '' : 's'}`;
   if (s.choice) {
+    const head = `This design keeps ${fmtArea(open.provided)} open by choice, more than the ${fmtArea(open.required)} required`;
     return {
       kind: 'openSpace',
       ruleId: open.ruleId,
-      sentence: `This design keeps ${fmtArea(open.provided)} open by choice, more than the ${fmtArea(open.required)} required; ${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} is left unbuilt.`,
+      sentence: unusedArea > 0 ? `${head}; ${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} is left unbuilt.` : `${head}, and still ${capShort(cap).toLowerCase()} in ${n}.`,
       short: 'Keeps extra open space by choice',
+      unusedArea,
+    };
+  }
+  if (s.capped && s.spread) {
+    // The limit is reached on the most floors that reach it, each on the smallest plate (C, SPEC 15.G).
+    const rounded = gfa < cap.disp ? ` Each floor is shown to the nearest sq m, so the floors add up to ${fmtArea(gfa)}.` : '';
+    return { kind: cap.kind, ruleId: cap.ruleId, sentence: `${capShort(cap)} in ${n}, leaving ${fmtArea(open.provided)} of open ground. Fewer floors would need larger plates and cover more ground.${rounded}`, short: capShort(cap), unusedArea };
+  }
+  if (s.smallBase && !s.capped) {
+    // B on a small base: the tower is unchanged; the base gives up floor area to leave the ground open.
+    return {
+      kind: 'facade',
+      ruleId: 'B-FACADE',
+      sentence: `The small base under the tower gives up ${fmtArea(s.smallBase)} of floor area to leave ${fmtArea(open.provided)} of open ground; a base as wide as the tower would reach the cap. ${lost}.`,
+      short: 'Small base leaves more ground open',
       unusedArea,
     };
   }
@@ -198,6 +217,30 @@ function limitOf(env: Env, s: Stop, cap: Cap, gfa: number, floors: number, groun
   if (s.end) return { kind: s.end.end, ruleId: s.end.rule, sentence: `${capitalise(endWords(s.end, floors))}; ${lost}.`, short: endShort(s.end, floors), unusedArea };
   return { kind: 'slope', ruleId: 'B-HEIGHT', sentence: `The height slope stops the building at ${floors} floors; ${lost}.`, short: endShort({ end: 'slope', rule: 'B-HEIGHT' }, floors), unusedArea };
 }
+/**
+ * The height at which a plate would first have a measurable area above the slope (the check's own measure), to
+ * 0.05 m, searched upward from a height it passes at. Used only when the nearest-point measure reads lower.
+ */
+function areaLimit(plate: Poly, hm: HeightModel, passes: number, measured: number): number {
+  const over = (h: number): boolean => slopeExcess(plate, hm, h).area >= MODEL.slopeAreaTolerance;
+  let lo = passes;
+  let step = Math.max(1, passes - measured);
+  let hi = lo + step;
+  for (let i = 0; i < AREA_LIMIT_DOUBLINGS && !over(hi); i++) {
+    lo = hi;
+    step *= 2;
+    hi = lo + step;
+  }
+  if (!over(hi)) return hi;
+  while (hi - lo > 0.05) {
+    const mid = (lo + hi) / 2;
+    if (over(mid)) hi = mid;
+    else lo = mid;
+  }
+  // Shown to 0.1 m: rounded down, but never below the top the floor passes at.
+  return Math.max(passes, Math.floor(lo * 10) / 10);
+}
+
 const row = (ruleId: string, label: string, required: string, provided: string, pass: boolean | null, note = ''): CheckRow => ({ ruleId, label, required, provided, pass, note });
 
 export function finishDesign(env: Env, d: DesignDraft): Design {
@@ -269,9 +312,19 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
   } else {
     checklist.push(row('B-FRONT', 'Frontage', 'Only for high-rise or extra-large buildings', 'Not needed', null));
   }
-  // Floor area.
-  const farOk = gfaDisp <= cap.disp && gfaExact <= cap.exact + MODEL.checkTolerance;
-  checklist.push(row('Z-FAR', 'Floor area', `≤ ${fmtArea(cap.disp)}`, fmtArea(gfaDisp), farOk, cap.reasons.join(' ') || (farOk ? '' : `Over by ${fmtArea(gfaDisp - cap.disp)}.`)));
+  // Floor area. A building that is neither high-rise nor extra-large has two limits: the zone cap and the
+  // low-rise limit (from 10,000 sq m it is extra-large). The row names both and which one applies.
+  const capUsed = big ? cap : env.lowCap;
+  // The low-rise limit is a class threshold on the shown total; the exact total is held to the zone cap.
+  const farOk = gfaDisp <= capUsed.disp && gfaExact <= cap.exact + MODEL.checkTolerance;
+  const lowLimit = RULES['B-XL'].params.areaThreshold - 1;
+  const capText = big
+    ? `≤ ${fmtArea(cap.disp)}`
+    : capUsed.kind === 'lowriseCeiling'
+      ? `≤ ${fmtArea(capUsed.disp)}, the low-rise limit (${cap.kind === 'officeUse' ? 'office limit' : 'zone cap'} ${fmtArea(cap.disp)})`
+      : `≤ ${fmtArea(capUsed.disp)}, the ${cap.kind === 'officeUse' ? 'office limit' : 'zone cap'} (low-rise limit ${fmtArea(lowLimit)})`;
+  const farNote = [...cap.reasons, ...(farOk ? [] : [`Over by ${fmtArea(gfaDisp - capUsed.disp)}.`])].join(' ');
+  checklist.push(row('Z-FAR', 'Floor area', capText, fmtArea(gfaDisp), farOk, farNote));
   if (input.bonusPct > 0) checklist.push(row('Z-BONUS', 'Bonus condition', bonusCondition(env, areaR(env.zone.far * env.plotArea)), 'Not checked: depends on the scheme', null));
   // Height slope.
   let worstSlope = { area: 0, height: 0, level: 0 };
@@ -282,11 +335,12 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
   // Fails only when a floor is measurably over the slope: more than the tolerance high and over a visible area.
   const slopeOk = worstSlope.height <= MODEL.geometryTolerance || worstSlope.area < MODEL.slopeAreaTolerance;
   const measured = ground ? SLOPE_FACTOR * governingDistance(floors[m - 1], d.hm) : 0;
-  // Where a floor edge runs along the line between two roads' regions, a point on that line belongs to both and
-  // the more generous road governs it; the measure above can pick the other by a few centimetres. A passing floor
-  // is shown at no more than its own top, so the row never reads as a pass with the top above the limit.
+  // The nearest-point measure can read lower than the check: where a floor edge runs along the line between two
+  // roads' regions, a point on that line belongs to both and the more generous road governs it, and a corner over
+  // the slope by less than the area tolerance is not a failure. A passing row then shows the limit measured the way
+  // the check measures it: the height at which the top floor would first have a measurable area above the slope.
   const topWithRoof = roofDeck + input.roofAllowance;
-  const topLimit = slopeOk && measured < topWithRoof && topWithRoof - measured <= MODEL.slopeShownTolerance ? topWithRoof : measured;
+  const topLimit = slopeOk && ground && measured < topWithRoof ? areaLimit(floors[m - 1], d.hm, topWithRoof, measured) : measured;
   checklist.push(
     row(
       'B-HEIGHT',

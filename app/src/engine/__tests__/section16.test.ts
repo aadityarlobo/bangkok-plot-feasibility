@@ -170,7 +170,9 @@ describe('16.3 facade rule for every design; B on a podium', () => {
     expect(b.floors[0].area).toBeGreaterThan(b.floors[1].area);
     const row = b.checklist.find((x) => x.ruleId === 'B-FACADE');
     expect(row?.pass).toBe(true);
-    expect(b.notes.join(' ')).toMatch(/podium/);
+    // Since 9 Dec the base is no wider than the road-facing line rule needs: a tower on a small base.
+    expect(b.notes.join(' ')).toMatch(/^A tower on a small base/);
+    expect(b.groundCoverage).toBeLessThan(design(r, 'A').groundCoverage);
     allPass(b);
   });
 });

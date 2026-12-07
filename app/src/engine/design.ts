@@ -1,20 +1,27 @@
 // Designs A to D (SPEC 15.F, 15.G, 16.3). Each is valid by construction: the ground plate is trimmed from
 // the side farthest from the primary road (a cut parallel to it, found by bisection) until open space,
 // planted share and the facade rule all pass, nothing above overhangs the ground plate, and the last floor
-// is trimmed from the road side so the total lands on the cap. Every finished design is then re-checked
-// by checks.ts; a design that still fails a row after the retries in tracks.ts is not offered, with its reason.
+// is trimmed from the road side so the total lands on the cap. C and D, where the floor area limit is reached,
+// take the most floors that reach it on the smallest plate (fillDraft with spreadTo); D also keeps extra open
+// ground (keep). B stands on a small base where the road-facing line needs one. Every finished design is then
+// re-checked by checks.ts; a design that still fails a row after the retries in tracks.ts is not offered, with its reason.
 
 import { MODEL, RULES } from '../rules';
-import { intersect } from './clipper';
+import { intersect, union } from './clipper';
 import type { Cap, Env } from './env';
-import { areaHalfPlane, bboxOf, clipConvex, clipRingHalfPlane, convexHull, dot, isConvexPoly, leftNormal, mul, polyArea, ringSignedArea, add, sub } from './geom';
+import { areaHalfPlane, bboxOf, clipConvex, clipRingHalfPlane, convexHull, dot, interiorPoint, isConvexPoly, leftNormal, mul, pointInPoly, polyArea, ringPerimeter, ringSignedArea, add, sub } from './geom';
 import type { MPoly, Poly, Pt, Ring } from './geom';
 import { classify, facade, laneHullArea, requiredOpen } from './measure';
-import { erode, followPiece, largestPiece, openPlate } from './morph';
-import { areaR, areaUp, fmtInt, h1 } from './round';
+import { followPiece, largestPiece, openPlate } from './morph';
+import { areaR, areaUp, fmtInt, fmtM1, fmtPct, h1 } from './round';
 
 const BIG = 1e5;
 const BISECT = 40;
+/** Tries for the smallest plate that still reaches the floor area limit (each a fifth of a sq m a floor apart). */
+const SPREAD_TRIES = 64;
+/** B's small base, widened by this factor plus this many metres a try when the clean-up costs the road-facing line. */
+const BASE_WIDEN = 1.1;
+const BASE_WIDEN_MIN = 0.25;
 
 /** depth(p) = dot(p - origin, inward); the half-plane depth <= t as (normal, constant). */
 function below(env: Env, t: number): { n: Pt; c: number } {
@@ -145,25 +152,90 @@ const fromPoly = (g: Poly | null, potential: number[]): Candidate => ({ area: g 
 /** What trims a ground plate from the rear. */
 export type TrimCause = 'openSpace' | 'planted' | 'facade';
 
+/** A rule the plate search applies: the three that trim every design, and D's extra open ground. */
+type SearchRule = TrimCause | 'keep';
+
+export interface FillOpts {
+  /** D: the open ground the design keeps by choice, for a floor area and largest floor (sq m, exact). */
+  keep?: (gfa: number, fmax: number) => number;
+  /** D: the plate never goes deeper than this cut (C's cut for the same floors, so D never covers more ground). */
+  hi?: number;
+  /**
+   * C and D when the floor area limit is reached: the smallest plate whose floors still reach this displayed
+   * total, so the same floor area stands on more floors and less ground.
+   */
+  spreadTo?: number;
+  /** Name the rules that leave no plate when none fits (several more searches); otherwise a short placeholder. */
+  explain?: boolean;
+}
+
+interface SearchOpts {
+  keep?: FillOpts['keep'];
+  /** Only these rules are applied (to find which rule alone leaves no plate). */
+  only?: ReadonlySet<SearchRule>;
+}
+
 /** Open space, planted share and facade for a candidate, on exact values with the displayed rounding applied: the first that fails, or null. */
-function candidateFail(env: Env, c: Candidate, cap: Cap, minPlate: number): TrimCause | null {
+function candidateFail(env: Env, c: Candidate, cap: Cap, minPlate: number, opts: SearchOpts = {}): TrimCause | null {
   if (!c.outline || c.area <= 0) return null;
+  const on = (r: SearchRule): boolean => !opts.only || opts.only.has(r);
   const rows = fillRows(c.potential, cap, minPlate);
   const m = rows.areas.length;
   if (m === 0) return null;
   const fmax = Math.max(...rows.areas);
   const cls = classify(m * env.input.floorHeight, rows.disp, areaR(fmax));
   const big = cls.highRise || cls.extraLarge;
-  const req = requiredOpen(env, Math.max(rows.disp, rows.exact), Math.max(fmax, areaR(fmax)), big).value;
+  const gfa = Math.max(rows.disp, rows.exact);
+  const req = requiredOpen(env, gfa, Math.max(fmax, areaR(fmax)), big).value;
   const open = env.plotArea - c.area;
-  if (open < req || areaR(open) < areaUp(req)) return 'openSpace';
-  const planted = big && !env.input.fireLanePlanted ? env.plotArea - laneHullArea([convexHull(c.outline)]) : open;
-  const preq = env.zone.plantedShare * req;
-  // Half a square metre in hand covers the polygon lane band, which is clipped to the plot.
-  if (planted < preq + 0.5 || areaR(planted) < areaUp(preq)) return 'planted';
+  if (on('openSpace') && (open < req || areaR(open) < areaUp(req))) return 'openSpace';
+  if (opts.keep && on('keep')) {
+    const keep = opts.keep(gfa, Math.max(fmax, areaR(fmax)));
+    if (open < keep || areaR(open) < areaUp(keep)) return 'openSpace';
+  }
+  if (on('planted')) {
+    const planted = big && !env.input.fireLanePlanted ? env.plotArea - laneHullArea([convexHull(c.outline)]) : open;
+    const preq = env.zone.plantedShare * req;
+    // Half a square metre in hand covers the polygon lane band, which is clipped to the plot.
+    if (planted < preq + 0.5 || areaR(planted) < areaUp(preq)) return 'planted';
+  }
+  if (!on('facade')) return null;
   const g = c.ground();
   return g !== null && facade(env, g).pass ? null : 'facade';
 }
+
+/** The rules a refusal can name, in the order they are named. */
+const NO_PLATE_ORDER: SearchRule[] = ['keep', 'openSpace', 'planted', 'facade'];
+const NO_PLATE_WORDS: Record<SearchRule, string> = {
+  keep: 'the extra open ground this design keeps',
+  openSpace: 'the open space rule',
+  planted: 'the planted ground rule',
+  facade: 'the road-facing line rule',
+};
+
+/**
+ * Why no plate fits, naming only the rules that leave none: each rule is tested alone, then in pairs, then
+ * all together, and the first (smallest) set that leaves no plate is named. `noPlate(only)` runs the search
+ * with only those rules applied and says whether it found no plate.
+ */
+function noPlateReason(rules: SearchRule[], noPlate: (only: ReadonlySet<SearchRule>) => boolean, minPlate: number): string {
+  const live = NO_PLATE_ORDER.filter((r) => rules.includes(r));
+  const sets: SearchRule[][] = [...live.map((r) => [r]), ...live.flatMap((r, i) => live.slice(i + 1).map((q) => [r, q])), live];
+  const found = sets.find((s) => s.length > 0 && noPlate(new Set(s)));
+  const size = `${fmtInt(minPlate)} sq m`;
+  const facadeWhy = ` The face toward the road must be longer than 1/${RULES['B-FACADE'].params.perimeterDivisor} of the plate's perimeter and within ${RULES['B-FACADE'].params.maxDistance} m of the road.`;
+  if (!found) return `No floor plate of at least ${size} meets open space, planted ground and the road-facing line together.`;
+  const tail = found.includes('facade') ? facadeWhy : '';
+  if (found.length === 1) return `${capitalise(NO_PLATE_WORDS[found[0]])} leaves no floor plate of at least ${size}.${tail}`;
+  const names = found.map((r) => NO_PLATE_WORDS[r]);
+  const list = names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `Together, ${list} leave no floor plate of at least ${size}; no one of them does alone.${tail}`;
+}
+
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Plain words for a plate that the clean-up (no part under 8 m wide) leaves under the minimum. */
+const cleanedAway = (minPlate: number): string => `Trimmed to meet the rules, the plate keeps less than ${fmtInt(minPlate)} sq m in parts at least ${2 * MODEL.openingRadius} m wide.`;
 
 interface Trim {
   t: number;
@@ -172,51 +244,22 @@ interface Trim {
 }
 
 /** Largest t (least trimmed) whose candidate passes; null when even a sliver fails or the plate is too small. */
-function searchTrim(env: Env, evalAt: (t: number) => Candidate, range: [number, number], cap: Cap, minPlate: number, convex: boolean): Trim | null {
+function searchTrim(env: Env, evalAt: (t: number) => Candidate, range: [number, number], cap: Cap, minPlate: number, convex: boolean, opts: SearchOpts = {}): Trim | null {
   const [lo0, hi0] = range;
-  const cause = candidateFail(env, evalAt(hi0), cap, minPlate);
+  const cause = candidateFail(env, evalAt(hi0), cap, minPlate, opts);
   if (cause === null) return { t: hi0, cause: null };
   let lo = lo0;
   let hi = hi0;
   // Non-convex plates need a clipping call per step; 20 steps still resolve the cut to well under a millimetre per 100 m.
   for (let i = 0, n = convex ? BISECT : BISECT / 2; i < n; i++) {
     const mid = (lo + hi) / 2;
-    if (candidateFail(env, evalAt(mid), cap, minPlate) === null) lo = mid;
+    if (candidateFail(env, evalAt(mid), cap, minPlate, opts) === null) lo = mid;
     else hi = mid;
   }
   if (evalAt(lo).area < minPlate) return null;
   // The rule that stops the plate is the one that fails just past the cut found, not the first to fail at full
   // depth: a plate may fail planting at full depth and, once cut back, be stopped by the road-facing line.
-  return { t: lo, cause: candidateFail(env, evalAt(hi), cap, minPlate) ?? cause };
-}
-
-/**
- * Smallest x in [lo, hi] with f(x) >= 0 for an increasing f with f(lo) < 0, by the Illinois variant of
- * regula falsi (a few evaluations instead of a long bisection), to within a centimetre. Null if f(hi) < 0.
- */
-function smallestFeasible(f: (x: number) => number, lo0: number, hi0: number): number | null {
-  let lo = lo0;
-  let hi = hi0;
-  let flo = f(lo);
-  let fhi = f(hi);
-  if (fhi < 0) return null;
-  let side = 0;
-  for (let i = 0; i < BISECT && hi - lo > MODEL.checkTolerance * 10; i++) {
-    const x = Math.min(hi, Math.max(lo, (lo * fhi - hi * flo) / (fhi - flo)));
-    const fx = f(x);
-    if (fx >= 0) {
-      hi = x;
-      fhi = fx;
-      if (side === 1) flo /= 2;
-      side = 1;
-    } else {
-      lo = x;
-      flo = fx;
-      if (side === -1) fhi /= 2;
-      side = -1;
-    }
-  }
-  return hi;
+  return { t: lo, cause: candidateFail(env, evalAt(hi), cap, minPlate, opts) ?? cause };
 }
 
 /** Trim a plate from the road side to the target area. */
@@ -254,6 +297,10 @@ export interface Stop {
   end: StackEnd | null;
   /** D: open space kept by choice. */
   choice: boolean;
+  /** C and D: the floor area limit is reached on the most floors that reach it, with the smallest plates. */
+  spread?: boolean;
+  /** B: floor area its small base gives up against a base as wide as the allowed ground (sq m, shown), when that base would reach the cap. */
+  smallBase?: number;
 }
 
 export interface Draft {
@@ -314,11 +361,15 @@ export type Builder = (shift: number) => Draft | string;
 
 export interface Prepared {
   build: Builder;
+  /** B: the same design on today's full-width base, tried when the small base fails a row of the checklist. */
+  fallback?: Builder;
   /** Displayed floor area the trimmed stack reaches, before clean-up. */
   gfa: number;
   /** Depth range of the plate and the cut found, so a failed re-check can search further back. */
   range: [number, number] | null;
   t: number;
+  /** The floor area cap ends the fill (on the areas the search measures). */
+  capped?: boolean;
 }
 
 /** Plain words for what trims a plate, for notes and sentences. */
@@ -328,7 +379,19 @@ export const TRIM_WORDS: Record<TrimCause, string> = {
   facade: 'the road-facing line rule',
 };
 
-export function fillDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, end: StackEnd): Prepared | string {
+/** fillDraft with `explain: false`: no plate fits (call again with `explain` to name the rules). */
+export const NO_PLATE = 'No floor plate of the minimum size meets the rules.';
+/** fillDraft with `spreadTo`: the total is not the floor area limit, so the usual fill on these floors stands. */
+export const SPREAD_UNCAPPED = 'The floor area limit is not reached on this many floors.';
+/** fillDraft with `spreadTo`: no smaller plate reaches the total on exactly these floors and passes the rules. */
+const SPREAD_NO = 'No smaller plate reaches the same floor area on this many floors.';
+
+/**
+ * A and C (and D, with `keep`): every slice from the ground up, the ground plate cut from the rear for open space,
+ * planted share and facade, filled to the cap. With `spreadTo`, the plate is the smallest whose floors still reach
+ * that total (null when this stack cannot: too few floors, a plate under the minimum, or a rule fails there).
+ */
+export function fillDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, end: StackEnd, opts: FillOpts = {}): Prepared | string {
   if (!slices.length) return 'No floor plate of the minimum size fits.';
   const evalAt = memoAt((t: number): Candidate => {
     const h = below(env, t);
@@ -337,20 +400,103 @@ export function fillDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, 
     return { area: potential[0], outline: outline.length >= 3 ? outline : null, ground: lazy(() => clipBelow(env, slices[0], t)), potential };
   });
   const range = depthRange(env, slices[0]);
-  const found = searchTrim(env, evalAt, range, cap, minPlate, slices.every(isConvexPoly));
-  if (found === null) return 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
+  const convex = slices.every(isConvexPoly);
+  const search: SearchOpts = { keep: opts.keep };
+  let top = Math.min(range[1], opts.hi ?? Infinity);
+  if (opts.keep) {
+    // The extra open ground alone, on areas only (no clipping): the deepest cut that keeps it bounds the search.
+    const keeps = (t: number): boolean => {
+      const c = evalAt(t);
+      const rows = fillRows(c.potential, cap, minPlate);
+      const fmax = rows.areas.length ? Math.max(...rows.areas) : 0;
+      const k = opts.keep!(Math.max(rows.disp, rows.exact), Math.max(fmax, areaR(fmax)));
+      const open = env.plotArea - c.area;
+      return open >= k && areaR(open) >= areaUp(k);
+    };
+    if (!keeps(top)) {
+      let lo = range[0];
+      let hi = top;
+      for (let i = 0; i < BISECT; i++) {
+        const mid = (lo + hi) / 2;
+        if (keeps(mid)) lo = mid;
+        else hi = mid;
+      }
+      top = lo;
+    }
+  }
+  const refuse = (): string => {
+    if (opts.explain === false) return NO_PLATE;
+    const full: [number, number] = [range[0], Math.min(range[1], opts.hi ?? Infinity)];
+    return noPlateReason(opts.keep ? ['keep', 'openSpace', 'planted', 'facade'] : ['openSpace', 'planted', 'facade'], (only) => searchTrim(env, evalAt, full, cap, minPlate, convex, { ...search, only }) === null, minPlate);
+  };
+  if (top <= range[0] || evalAt(top).area < minPlate) return refuse();
+  const found = searchTrim(env, evalAt, [range[0], top], cap, minPlate, convex, search);
+  if (found === null) return refuse();
+  const reached = fillRows(evalAt(found.t).potential, cap, minPlate);
+  const choice = opts.keep !== undefined;
+  if (opts.spreadTo !== undefined) {
+    // Every slice used and the target reached: find the smallest cut that still reaches it. The exact total
+    // grows steadily with the cut, but the shown total (each floor to the nearest sq m, never past the exact cap)
+    // can fall a few sq m short of it; so the cut where the exact floors first hold the limit is found by
+    // bisection, then moved back by a fifth of a sq m a floor at a time until the shown total reaches it too.
+    if (!reached.capped) return SPREAD_UNCAPPED;
+    const total = (t: number): number => evalAt(t).potential.reduce((s, a) => s + a, 0);
+    let lo = range[0];
+    let hi = found.t;
+    for (let i = 0; i < BISECT; i++) {
+      const mid = (lo + hi) / 2;
+      if (total(mid) >= cap.exact - MODEL.checkTolerance) hi = mid;
+      else lo = mid;
+    }
+    // Ground plate area gained per metre of cut, measured between this cut and the full plate (areas only).
+    const span = Math.min(0.5, found.t - hi);
+    const perFloor = span > 1e-6 ? Math.max(1e-6, (evalAt(hi + span).potential[0] - evalAt(hi).potential[0]) / span) : 1;
+    const step = 0.2 / perFloor;
+    const mode: FillMode = { choice, keep: opts.keep, spread: true };
+    const short = (d: Draft | string): number => (typeof d === 'string' ? opts.spreadTo! : opts.spreadTo! - d.gfaDisp);
+    const fits = (d: Draft | string): d is Draft => typeof d !== 'string' && short(d) <= 0 && d.floors.length === slices.length;
+    let t = hi;
+    let draft: Draft | string = 'not built';
+    // Each try builds the plates (the clean-up drops parts narrower than 8 m, which the areas above do not see).
+    // A shortfall beyond rounding moves the cut back by the area it lacks; rounding is settled in small steps.
+    for (let i = 0; i < SPREAD_TRIES && t <= found.t; i++) {
+      const r = fillRows(evalAt(t).potential, cap, minPlate);
+      if (r.capped && r.disp >= opts.spreadTo) {
+        draft = buildFill(env, slices, cap, minPlate, range, t, null, end, mode);
+        if (fits(draft)) break;
+        if (short(draft) > slices.length) {
+          t += Math.max(step, short(draft) / (perFloor * slices.length));
+          continue;
+        }
+      }
+      t += step;
+    }
+    if (!fits(draft)) return SPREAD_NO;
+    if (candidateFail(env, evalAt(t), cap, minPlate, search) !== null) return SPREAD_NO;
+    const built = draft;
+    return { build: () => built, gfa: opts.spreadTo, range: null, t };
+  }
   return {
-    build: (shift) => buildFill(env, slices, cap, minPlate, range, found.t - shift, found.cause, end),
-    gfa: fillRows(evalAt(found.t).potential, cap, minPlate).disp,
+    build: (shift) => buildFill(env, slices, cap, minPlate, range, found.t - shift, found.cause, end, { choice, keep: opts.keep, spread: false }),
+    gfa: reached.disp,
+    capped: reached.capped,
     range,
     t: found.t,
   };
 }
 
-function buildFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, range: [number, number], t: number, cause: TrimCause | null, end: StackEnd): Draft | string {
+interface FillMode {
+  /** D: the open ground is kept by choice. */
+  choice: boolean;
+  keep?: FillOpts['keep'];
+  /** The plate is the smallest whose floors reach the limit (C and D, see fillDraft). */
+  spread: boolean;
+}
+
+function buildFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, range: [number, number], t: number, cause: TrimCause | null, end: StackEnd, mode: FillMode = { choice: false, spread: false }): Draft | string {
   const notes: string[] = [];
   const trimmed = t < range[1] - MODEL.checkTolerance;
-  const trim = trimmed ? (cause ?? 'facade') : null;
+  const trim = trimmed && !mode.spread && !mode.choice ? (cause ?? 'facade') : null;
   if (trim) notes.push(`Ground plate trimmed ${h1(range[1] - t)} m from the rear for ${TRIM_WORDS[trim]}.`);
   // The ground plate is opened; each floor above is that plate cut by its own slice (slices nest, so floors do).
   const ground = cleanStack([clipBelow(env, slices[0], t)], minPlate)[0];
@@ -363,8 +509,16 @@ function buildFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, range: 
     if (!plate || polyArea(plate) < minPlate) break;
     plates.push(plate);
   }
-  if (!plates.length) return 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
-  return finishFill(env, plates, cap, minPlate, notes, trim, end);
+  if (!plates.length) return cleanedAway(minPlate);
+  const draft = finishFill(env, plates, cap, minPlate, notes, trim, end);
+  const n = draft.floors.length;
+  if (mode.choice && mode.keep && n) {
+    const areas = draft.floors.map(polyArea);
+    const keep = mode.keep(Math.max(draft.gfaDisp, areas.reduce((s, a) => s + a, 0)), Math.max(...areas));
+    notes.push(`Keeps at least ${fmtInt(areaUp(keep))} sq m open: ${fmtPct(MODEL.openDesignExtraShare)} of the plot more than the rules ask, and never less than ${fmtPct(MODEL.openDesignPlotShare)} of the plot.`);
+  }
+  if (mode.spread && n) notes.push(`The same floor area on fewer floors would need larger plates. This design uses ${n} floors of about ${fmtInt(areaR(polyArea(draft.floors[0])))} sq m to leave more ground open.`);
+  return draft.stop ? { ...draft, stop: { ...draft.stop, choice: mode.choice, spread: mode.spread && draft.stop.capped } } : draft;
 }
 
 /**
@@ -481,7 +635,7 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number):
         if (!tp) return fromPoly(null, []);
         const at = polyArea(tp);
         if (!podium) return fromPoly(tp, Array.from({ length: n }, () => at));
-        const g = podiumOf(env, slices[0], tp);
+        const g = searchBase(env, slices[0], tp);
         return fromPoly(g, [g ? polyArea(g) : 0, ...Array.from({ length: n - 1 }, () => at)]);
       });
       const found = searchTrim(env, evalAt, range, cap, minPlate, isConvexPoly(tower) && groundConvex);
@@ -528,19 +682,151 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number):
       skip.add(found.n);
       continue;
     }
-    return { build: (shift) => (shift === 0 ? first : buildSlim(env, slices, cap, minPlate, found, found.t - shift)), gfa: found.gfa, range: found.range, t: found.t };
+    return {
+      build: (shift) => (shift === 0 ? first : buildSlim(env, slices, cap, minPlate, found, found.t - shift)),
+      fallback: found.podium ? (shift) => buildSlim(env, slices, cap, minPlate, found, found.t - shift, true) : undefined,
+      gfa: found.gfa,
+      range: found.range,
+      t: found.t,
+    };
   }
-  return why ?? 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
+  if (why) return why;
+  // No level fits: name the rules that leave no plate at any level, each tested alone.
+  const noPlate = (only: ReadonlySet<SearchRule>): boolean =>
+    order.every(({ n }) => {
+      const tower = slices[n - 1];
+      const range = depthRange(env, tower);
+      return [false, true].every((podium) => {
+        if (podium && n === 1) return true;
+        const evalAt = memoAt((t: number): Candidate => {
+          const tp = clipBelow(env, tower, t);
+          if (!tp) return fromPoly(null, []);
+          const at = polyArea(tp);
+          if (!podium) return fromPoly(tp, Array.from({ length: n }, () => at));
+          const g = searchBase(env, slices[0], tp);
+          return fromPoly(g, [g ? polyArea(g) : 0, ...Array.from({ length: n - 1 }, () => at)]);
+        });
+        return searchTrim(env, evalAt, range, cap, minPlate, isConvexPoly(tower) && groundConvex, { only }) === null;
+      });
+    });
+  return noPlateReason(['openSpace', 'planted', 'facade'], noPlate, minPlate);
 }
 
-function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: { n: number; podium: boolean; cause: TrimCause | null; range: [number, number] }, t: number): Draft | string {
+/** A band across the plot, u0 <= u <= u1 along the primary road, as a counter-clockwise ring. */
+function bandRing(env: Env, u0: number, u1: number): Ring {
+  const side = leftNormal(env.inward);
+  const at = (u: number, d: number): Pt => add(env.origin, add(mul(side, u), mul(env.inward, d)));
+  const r: Ring = [at(u0, -BIG), at(u1, -BIG), at(u1, BIG), at(u0, BIG)];
+  return ringSignedArea(r) >= 0 ? r : r.reverse();
+}
+
+/** The block width the 1/8 rule asks for: the tower's perimeter plus the block's two sides, over 8, with half a metre in hand. */
+function searchBaseWidth(env: Env, full: Poly, tower: Poly): number {
+  const depth = (p: Pt): number => dot(sub(p, env.origin), env.inward);
+  const reach = Math.max(0, Math.min(...tower[0].map(depth)) - Math.min(...full[0].map(depth)));
+  return Math.max(2 * MODEL.openingRadius + BASE_WIDEN_MIN, (ringPerimeter(tower[0]) + 2 * reach) / RULES['B-FACADE'].params.perimeterDivisor + 2 * BASE_WIDEN_MIN);
+}
+
+/**
+ * B's base as the search measures it (SPEC 16.3 as amended 9 Dec): the full base cut to a block centred on the
+ * tower, as wide as the 1/8 rule asks (the tower's perimeter plus the block's two sides, over 8, with half a metre
+ * in hand); the full base when that block does not pass the road-facing line rule. The base built for the design
+ * (smallBase) is never wider than this when this passes, so the rules the search checks still hold on it.
+ */
+function searchBase(env: Env, ground: Poly, tower: Poly): Poly | null {
+  const full = podiumOf(env, ground, tower);
+  if (!full) return null;
+  const side = leftNormal(env.inward);
+  const us = tower[0].map((p) => dot(sub(p, env.origin), side));
+  const uc = (Math.min(...us) + Math.max(...us)) / 2;
+  const fu = full[0].map((p) => dot(sub(p, env.origin), side));
+  const top = Math.min(Math.max(...us) - Math.min(...us), 2 * Math.max(uc - Math.min(...fu), Math.max(...fu) - uc));
+  const w = searchBaseWidth(env, full, tower);
+  if (w >= top) return full;
+  const band = bandRing(env, uc - w / 2, uc + w / 2);
+  const block = isConvexPoly(full) ? [clipConvex(full[0], band)] : largestPiece(intersect([full], [[band]]));
+  if (!block || block[0].length < 3) return full;
+  const joined = largestPiece(union([tower], [block]));
+  return joined && facade(env, joined).pass ? joined.map((r) => dropCollinear(r, MODEL.snap)) : full;
+}
+
+/**
+ * B's small base (SPEC 16.3 as amended 9 Dec): the tower plate joined to the front setback line by a block no
+ * wider than the tower along the road, centred on it, and only as wide as the road-facing line rule needs (the
+ * road-facing line must be longer than 1/8 of the base's perimeter). Null when no block narrower than the tower
+ * passes, so the full-width base is used.
+ */
+function smallBase(env: Env, full: Poly, tower: Poly): { plate: Poly; width: number } | null {
+  const side = leftNormal(env.inward);
+  const us = tower[0].map((p) => dot(sub(p, env.origin), side));
+  const u0 = Math.min(...us);
+  const u1 = Math.max(...us);
+  const uc = (u0 + u1) / 2;
+  const wt = u1 - u0;
+  const fullArea = polyArea(full);
+  const plateAt = (w: number): Poly | null => {
+    const band = bandRing(env, uc - w / 2, uc + w / 2);
+    const block = isConvexPoly(full) ? [clipConvex(full[0], band)] : largestPiece(intersect([full], [[band]]));
+    if (!block || block[0].length < 3) return null;
+    const joined = largestPiece(union([tower], [block]));
+    return joined ? joined.map((r) => dropCollinear(r, MODEL.snap)) : null;
+  };
+  const ok = (p: Poly | null): boolean => p !== null && facade(env, p).pass;
+  // The block never needs to be wider than the full base around the tower's centre, nor wider than the tower.
+  const fu = full[0].map((p) => dot(sub(p, env.origin), side));
+  const top = Math.min(wt, 2 * Math.max(uc - Math.min(...fu), Math.max(...fu) - uc));
+  // The clean-up removes parts narrower than 8 m, so the block is at least that wide. The road-facing line can
+  // fail at full width and pass on a narrower block (a front that turns away from the road), so the width the
+  // search measured (searchBaseWidth) is tried first, then the full width.
+  let lo = 2 * MODEL.openingRadius + 0.05;
+  if (top - lo < 1) return null;
+  const est = searchBaseWidth(env, full, tower);
+  let hi = est < top && ok(plateAt(est)) ? est : top;
+  if (hi === top && !ok(plateAt(top))) return null;
+  if (ok(plateAt(lo))) hi = lo;
+  else {
+    for (let i = 0; i < BISECT / 2; i++) {
+      const mid = (lo + hi) / 2;
+      if (ok(plateAt(mid))) hi = mid;
+      else lo = mid;
+    }
+  }
+  // Confirm on the plate exactly as the design cleans it (opened, then opened again with the floors above), and
+  // widen a little if the clean-up cost the rule. A block that saves no ground is no small base.
+  for (let w = hi; w <= top; w = w >= top ? Infinity : Math.min(top, w * BASE_WIDEN + BASE_WIDEN_MIN)) {
+    const p = plateAt(w);
+    const opened = p ? largestPiece(openPlate([p])) : null;
+    const cleaned = opened ? largestPiece(openPlate([opened])) : null;
+    if (!opened || !cleaned || polyArea(cleaned) >= fullArea - 1) return null;
+    if (ok(cleaned) && pointInPoly(interiorPoint(tower), cleaned)) return { plate: opened, width: w };
+  }
+  return null;
+}
+
+function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: { n: number; podium: boolean; cause: TrimCause | null; range: [number, number] }, t: number, fullBase = false): Draft | string {
   const tower = clipBelow(env, slices[best.n - 1], t);
   if (!tower) return 'No floor plate of the minimum size fits.';
   const notes: string[] = [];
+  let full: Poly | null = null;
+  let small: { plate: Poly; width: number } | null = null;
+  if (best.podium) {
+    full = podiumOf(env, slices[0], tower);
+    small = full && !fullBase ? smallBase(env, full, tower) : null;
+  }
   const plates: (Poly | null)[] = Array.from({ length: best.n }, () => tower);
   if (best.podium) {
-    plates[0] = podiumOf(env, slices[0], tower);
-    notes.push(`The tower stands on a one-storey podium that reaches forward to the setback line, so the road-facing line is within ${RULES['B-FACADE'].params.maxDistance} m of the road.`);
+    const within = RULES['B-FACADE'].params.maxDistance;
+    if (small) {
+      plates[0] = small.plate;
+      notes.push(`A tower on a small base: a one-storey block ${fmtM1(small.width)} wide joins the tower to the front setback line, so the road-facing line is within ${within} m of the road.`);
+    } else {
+      plates[0] = full;
+      notes.push(
+        fullBase
+          ? `A tower on a one-storey base as wide as the tower, reaching forward to the setback line: a narrower base did not pass every rule here.`
+          : `A tower on a one-storey base as wide as the tower, reaching forward to the setback line, so the road-facing line is within ${within} m of the road.`,
+      );
+    }
   }
   const clean = cleanStack(plates, minPlate);
   if (!clean.length) {
@@ -550,39 +836,11 @@ function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: {
   }
   const trim = t < best.range[1] - MODEL.checkTolerance ? (best.cause ?? 'facade') : null;
   const draft = finishFill(env, clean, cap, minPlate, notes, trim, { end: 'slope', rule: 'B-HEIGHT', constantPlate: true });
+  // What the small base gives up: the floor area the full-width base would reach, when that reaches the cap.
+  if (full && plates[0] !== full && draft.stop && !draft.stop.capped) {
+    const fullRows = fillRows([polyArea(full), ...clean.slice(1).map(polyArea)], cap, minPlate);
+    const given = fullRows.disp - draft.gfaDisp;
+    if (fullRows.capped && given > 0) draft.stop = { ...draft.stop, smallBase: given };
+  }
   return { ...draft, podiumFloors: best.podium ? 1 : 0 };
-}
-
-/** D: C inset evenly until open space reaches max(40% of plot, C's open space + 10% of plot). */
-export function insetDraft(env: Env, cFloors: Poly[], minPlate: number): Draft | string {
-  if (!cFloors.length) return 'Design C is not available.';
-  const groundC = polyArea(cFloors[0]);
-  const target = Math.max(MODEL.openDesignPlotShare * env.plotArea, env.plotArea - groundC + MODEL.openDesignExtraShare * env.plotArea);
-  const groundAt = (d: number): number => {
-    const e = largestPiece(erode(cFloors[0], d));
-    return e ? polyArea(e) : 0;
-  };
-  const gap = (d: number): number => env.plotArea - groundAt(d) - target;
-  const choice: Stop = { capped: false, shortOfCap: 0, trim: null, end: null, choice: true };
-  if (gap(0) >= 0) return { floors: cFloors, gfaDisp: cFloors.reduce((s, p) => s + areaR(polyArea(p)), 0), podiumFloors: 0, stop: choice, notes: [] };
-  const box = bboxOf(cFloors[0][0]);
-  const hi = smallestFeasible(gap, 0, Math.max(box.maxX - box.minX, box.maxY - box.minY) / 2);
-  if (hi === null) return 'Insetting C cannot reach the open space target.';
-  const eroded = new Map<Poly, Poly | null>();
-  const plates = cleanStack(
-    cFloors.map((p) => {
-      if (!eroded.has(p)) eroded.set(p, largestPiece(erode(p, hi)));
-      return eroded.get(p) ?? null;
-    }),
-    minPlate,
-  );
-  if (!plates.length) return 'Insetting C to the open space target leaves no plate of the minimum size.';
-  if (!facade(env, plates[0]).pass) return `Insetting C to leave ${fmtInt(areaUp(target))} sq m open breaks the road-facing line rule.`;
-  return {
-    floors: plates,
-    gfaDisp: plates.reduce((s, p) => s + areaR(polyArea(p)), 0),
-    podiumFloors: 0,
-    stop: choice,
-    notes: [`Every plate of C inset by ${h1(hi)} m to leave at least ${fmtInt(areaUp(target))} sq m open.`],
-  };
 }

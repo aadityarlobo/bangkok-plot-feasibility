@@ -33,7 +33,7 @@ export const MODEL = {
   facadeNormalToleranceDeg: 45,
   /** Sample spacing along road edges for the per-point nearest-road split, m. */
   nearestRoadSampleSpacing: 2,
-  /** SPEC 15.G (D): open space target as shares of the plot. */
+  /** SPEC 15.G (D, 9 Dec): D keeps at least max(this share of the plot, the required open space + the extra share of the plot) open. */
   openDesignPlotShare: 0.4,
   openDesignExtraShare: 0.1,
   /** SPEC 15.H: parking area per space inside floor area, sq m (rule of thumb, not legal). */
@@ -63,7 +63,4 @@ export const MODEL = {
   geometryTolerance: 0.005,
   /** A plate counts as above the slope only with at least this much area above it (shown as 0 sq m below it), sq m. */
   slopeAreaTolerance: 0.5,
-  /** A passing floor whose measured limit is at most this far below its top (a point on the line between two
-   *  roads' regions) is shown with the limit at its top, m. */
-  slopeShownTolerance: 0.5,
 } as const;
