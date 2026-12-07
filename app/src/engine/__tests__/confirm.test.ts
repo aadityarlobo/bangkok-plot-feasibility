@@ -56,7 +56,8 @@ describe('design cards name the engine limit', () => {
     const result = evaluate(makeInput([[0, 0], [50, 0], [50, 50], [0, 50]], [road(12), neighbour(), neighbour(), neighbour()]), SITE);
     const c = result.designs.find((d) => d.id === 'C');
     expect(c?.limit?.kind).toBe('lowriseCeiling');
-    expect(c?.limit?.sentence).toContain('low-rise limit of 9,999 sq m');
+    // Since 9 Dec C reaches the limit on the most floors that reach it, and says so with the open ground left.
+    expect(c?.limit?.sentence).toMatch(/^Reaches the 9,999 sq m low-rise limit in 7 floors, leaving [\d,]+ sq m of open ground\./);
     expect(c?.limit?.short).toBe('Reaches the 9,999 sq m low-rise limit');
     if (c) expect(designLine(c)).toBe('Reaches the 9,999 sq m low-rise limit');
   });
