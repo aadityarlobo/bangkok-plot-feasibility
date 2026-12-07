@@ -2,35 +2,32 @@
 //   setSolids(layerId, solids, options)  stacks of floor slices (allowed space, designs)
 //   clearSolids(layerId)
 //   fitTo(points), resetView(), setPlot(view), setGhosts(ids)
-// Everything drawn is kept here and re-added when the theme swaps the basemap style.
+// The style is loaded once with both themes' base maps in it; a theme change recolours in place.
 
-import { LngLatBounds, Map as MlMap, setWorkerUrl, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import { Map as MlMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { LngLat } from '../types';
 import type { SiteBundle } from '../data/load';
 import type { Dimension } from '../state/store';
 import type { Theme } from '../state/theme';
-import { readPalette } from './colours';
-import { addBuildingLayers, addGroundLayers, addLabelLayers, LAYER, setFlatBuildings, setGhosts } from './contextLayers';
+import { mixPalette, readPalette, type ColourToken, type Palette } from './colours';
+import { addBuildingLayers, addGroundLayers, addLabelLayers, LAYER, recolourContext, setBuildingsOpacity, setFlatBuildings, setGhosts } from './contextLayers';
+import { loadBasemaps, mergeStyles, setFade, showTheme, STYLE_URLS, warmUp, type Basemap } from './basemap';
 import { bearingFromRoad, linesOutsideCircle } from './geometry';
 import { makeProjection } from '../data/geo';
 import { roadLabelData, siteGeoJson } from './geojson';
 import { Overlay3D, OVERLAY_LAYER, type OverlayPart } from './overlay3d';
-import { addPlotFill, addPlotLines, EMPTY_PLOT, PLOT_LAYER, updatePlot, type PlotView } from './plotLayers';
-import { dropSolids, putSolids, solidLayerId, type Solid, type SolidLayerOptions, type SolidSet } from './solidLayers';
+import { addPlotFill, addPlotLines, EMPTY_PLOT, PLOT_LAYER, recolourPlot, updatePlot, type PlotView } from './plotLayers';
+import { emptySolids, OPACITY_FADE, putSolids, recolourSolids, solidLayerId, type Solid, type SolidLayerOptions, type SolidSet } from './solidLayers';
 
 // MapLibre 6 loads its worker from a separate file; Vite bundles it and gives its address.
 setWorkerUrl(workerUrl);
 
-const STYLES: Record<Theme, string> = {
-  light: 'https://tiles.openfreemap.org/styles/positron',
-  dark: 'https://tiles.openfreemap.org/styles/dark',
-};
-
-/** Basemap layers that would duplicate the site data: its buildings and its road names. */
-const HIDDEN_SOURCE_LAYERS = new Set(['building', 'transportation_name']);
-/** Basemap place and water names stop at street level, where they would sit on the result. */
-const BASEMAP_LABEL_MAXZOOM = 15.5;
+/** Length of the theme change, ms (the panels use the same). */
+export const THEME_FADE = 240;
+/** A fit is redone when the panels or the building's height change this soon after it, ms. */
+const REFIT_WINDOW = 2500;
+const EARTH = 40075016.686;
 
 export const PITCH_3D = 55;
 /** Tilt range for orbiting the plot, degrees. */
@@ -82,6 +79,16 @@ export class MapController {
   private readonly overlay: Overlay3D;
   private contextOpacity = 1;
   private clearance: { centre: LngLat; radius: number } | null = null;
+  /** The colours the map is drawn in now; between two themes while the theme changes. */
+  private palette: Palette | null = null;
+  private basemap: Basemap | null = null;
+  private fade = THEME_FADE;
+  private tween = 0;
+  /** Tokens each solid layer uses, for recolouring. */
+  private readonly tones = new Map<string, ColourToken[]>();
+  /** Height of the tallest thing drawn on the plot, m: what a fit keeps in view. */
+  private frameHeight = 0;
+  private lastFit: { points: readonly LngLat[]; bearing: number; at: number } | null = null;
 
   constructor(container: HTMLElement, theme: Theme) {
     this.theme = theme;
@@ -105,9 +112,19 @@ export class MapController {
     });
     this.loadStyle();
     this.installOrbit();
+    // Once the user moves the map, a late refit must not pull the camera away.
+    // (The camera's own moves fire the same events without an originalEvent.)
+    for (const ev of ['dragstart', 'wheel', 'touchstart', 'rotatestart', 'pitchstart'] as const) {
+      this.map.on(ev, (e: { originalEvent?: Event }) => {
+        if (e.originalEvent) this.lastFit = null;
+      });
+    }
+    // For the headless checks only: the map, so a script can wait for it to settle.
+    if (import.meta.env.DEV || import.meta.env.VITE_SCENE_PROBE) (window as unknown as { __map?: MlMap }).__map = this.map;
   }
 
   destroy(): void {
+    cancelAnimationFrame(this.tween);
     for (const off of this.orbitOff) off();
     this.overlay.destroy();
     this.map.remove();
@@ -127,7 +144,7 @@ export class MapController {
   setContextOpacity(opacity: number): void {
     if (opacity === this.contextOpacity) return;
     this.contextOpacity = opacity;
-    if (this.map.getLayer(LAYER.buildings)) this.map.setPaintProperty(LAYER.buildings, 'fill-extrusion-opacity', opacity);
+    setBuildingsOpacity(this.map, opacity);
   }
 
   /** Keeps road and station names out of a circle round the plot, where they would paint over the result. */
@@ -138,10 +155,61 @@ export class MapController {
     this.applyClearance();
   }
 
+  /**
+   * Changes the theme in place: no style reload. The base map cross-fades between its light and dark
+   * layers, and every layer of the app is recoloured step by step over THEME_FADE ms (at once with
+   * reduced motion).
+   */
   setTheme(theme: Theme): void {
     if (theme === this.theme) return;
     this.theme = theme;
-    this.loadStyle();
+    if (!this.installed || !this.palette) return;
+    const from = this.palette;
+    const to = readPalette();
+    const fade = reducedMotion() ? 0 : THEME_FADE;
+    if (this.basemap) {
+      if (fade !== this.fade) setFade(this.map, this.basemap, fade);
+      showTheme(this.map, this.basemap, theme, to['--map-ground']);
+    } else if (this.map.getLayer('background')) this.map.setPaintProperty('background', 'background-color', to['--map-ground']);
+    this.fade = fade;
+    this.setLight();
+    cancelAnimationFrame(this.tween);
+    if (!fade) {
+      this.applyPalette(to, 'all');
+      return;
+    }
+    // Colours that vary per feature (the 3D buildings by height, the floors of a design) make MapLibre
+    // re-read their source, so they are set once, to the new theme, at the start; every other colour and
+    // the 3D lines step with the base map's fade.
+    this.applyPalette(to, 'per-feature');
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / fade);
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      this.applyPalette(t >= 1 ? to : mixPalette(from, to, e), 'uniform');
+      if (t < 1) this.tween = requestAnimationFrame(step);
+    };
+    this.tween = requestAnimationFrame(step);
+  }
+
+  /** Draws the app's layers in a palette: those coloured per feature, those in one colour, or all. */
+  private applyPalette(p: Palette, which: 'all' | 'uniform' | 'per-feature'): void {
+    const uniform = which !== 'per-feature';
+    const perFeature = which !== 'uniform';
+    if (uniform) {
+      this.palette = p;
+      this.overlay.setPalette(p);
+    }
+    if (!this.installed) return;
+    recolourPlot(this.map, p, { uniform, perFeature });
+    if (this.contextAdded && uniform) recolourContext(this.map, p);
+    for (const [id, tones] of this.tones) if (tones.length > 1 ? perFeature : uniform) recolourSolids(this.map, id, tones, p);
+  }
+
+  private setLight(): void {
+    // A soft light from the upper left of the screen, so the faces of the 3D buildings and the allowed space
+    // take different shades and read as volumes.
+    this.map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: this.theme === 'dark' ? 0.3 : 0.42, position: [1.4, 210, 38] });
   }
 
   setSite(bundle: SiteBundle): void {
@@ -243,6 +311,7 @@ export class MapController {
       e.stopPropagation();
       e.preventDefault();
       this.map.stop();
+      this.lastFit = null;
       this.orbitDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, mode: pan ? 'pan' : 'orbit', moved: false, touch: false };
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
@@ -262,6 +331,7 @@ export class MapController {
       e.stopPropagation();
       const t = e.touches[0];
       this.map.stop();
+      this.lastFit = null;
       this.orbitDrag = { x: t.clientX, y: t.clientY, startX: t.clientX, startY: t.clientY, mode: 'orbit', moved: false, touch: true };
     };
     const onTouchMove = (e: TouchEvent) => {
@@ -346,7 +416,11 @@ export class MapController {
   setSolids(layerId: string, solids: readonly Solid[], options: SolidLayerOptions = {}): void {
     const set = { solids, options };
     this.solids.set(layerId, set);
-    if (this.installed) putSolids(this.map, layerId, set, readPalette(), this.beforeFor(layerId));
+    if (this.installed && this.palette) this.tones.set(layerId, putSolids(this.map, layerId, set, this.palette, this.beforeFor(layerId), this.opacityFade()));
+  }
+
+  private opacityFade(): number {
+    return reducedMotion() ? 0 : OPACITY_FADE;
   }
 
   /** The layer a solid layer goes under: the next one in draw order that exists, else the overlay. */
@@ -362,27 +436,48 @@ export class MapController {
    * Sets several solid layers at once. A layer whose solids array and opacity are the same objects as last
    * time is left alone, so its map source is not rebuilt; an empty list clears the layer.
    */
-  setSolidsBatch(layers: Readonly<Record<string, { solids: readonly Solid[]; opacity: number }>>): void {
-    for (const [id, next] of Object.entries(layers)) {
+  setSolidsBatch(layers: Readonly<Record<string, { solids: readonly Solid[]; opacity: number; gradient?: boolean }>>): void {
+    // The design goes to MapLibre's worker first, so it is the first thing redrawn after a change.
+    const ids = Object.keys(layers).sort((a, b) => Number(b === 'design') - Number(a === 'design'));
+    for (const id of ids) {
+      const next = layers[id];
       const prev = this.solids.get(id);
       if (!next.solids.length) {
-        if (prev) this.clearSolids(id);
+        if (prev && prev.solids.length) this.clearSolids(id);
         continue;
       }
       if (prev && prev.solids === next.solids && prev.options.opacity === next.opacity) continue;
-      this.setSolids(id, next.solids, { opacity: next.opacity });
+      this.setSolids(id, next.solids, { opacity: next.opacity, gradient: next.gradient });
     }
   }
 
+  /** Empties a solid layer; the layer itself stays, so the next solids are only new data. */
   clearSolids(layerId: string): void {
-    this.solids.delete(layerId);
-    if (this.installed) dropSolids(this.map, layerId);
+    const prev = this.solids.get(layerId);
+    if (!prev) return;
+    this.solids.set(layerId, { solids: [], options: prev.options });
+    if (this.installed) emptySolids(this.map, layerId);
   }
 
   /** Space kept clear by the panels floating over the map, in pixels. */
   setPadding(p: Padding): void {
+    const same = p.top === this.padding.top && p.right === this.padding.right && p.bottom === this.padding.bottom && p.left === this.padding.left;
     this.padding = p;
     this.overlay.setClear(p);
+    // A fit asked for in the same change that opens a panel ran with the old padding: redo it.
+    if (!same) this.refit();
+  }
+
+  /** Height of the tallest thing drawn on the plot, m; a fit keeps it in view. */
+  setFrameHeight(h: number): void {
+    if (Math.abs(h - this.frameHeight) < 0.5) return;
+    this.frameHeight = h;
+    this.refit();
+  }
+
+  private refit(): void {
+    const f = this.lastFit;
+    if (f && performance.now() - f.at < REFIT_WINDOW) this.fitTo(f.points, f.bearing, false, f.at);
   }
 
   setDimension(d: Dimension): void {
@@ -404,27 +499,64 @@ export class MapController {
     }
   }
 
-  /** Fits the camera to some points once, keeping clear of the panels. */
-  fitTo(points: readonly LngLat[], bearing = this.map.getBearing(), instant = false): void {
+  /**
+   * Fits the camera to some points (a plot, or the zone), keeping clear of the panels. In 3D the fit is
+   * worked out for the tilted view and keeps the building's full height in frame: MapLibre's own fit
+   * ignores tilt and height, so a tall building ran off the top and the plot sat low or small.
+   */
+  fitTo(points: readonly LngLat[], bearing = this.map.getBearing(), instant = false, at = performance.now()): void {
     if (!points.length) return;
-    const bounds = new LngLatBounds(points[0], points[0]);
-    for (const p of points) bounds.extend(p);
-    const m = 48;
-    const p = this.padding;
+    this.lastFit = { points, bearing, at };
     const canvas = this.map.getCanvas();
-    // Keep the padding inside the canvas, or MapLibre refuses to fit.
-    const room = (a: number, b: number, size: number) => (a + b + 2 * m < size - 40 ? [a + m, b + m] : [m / 2, m / 2]);
-    const [left, right] = room(p.left, p.right, canvas.clientWidth);
-    // In 3D, keep the upper part of the view free for the allowed space rising above the plot.
-    const rise = this.dimension === '3d' ? Math.round(canvas.clientHeight * 0.22) : 0;
-    const [top, bottom] = room(p.top + rise, p.bottom, canvas.clientHeight);
-    this.map.fitBounds(bounds, {
-      padding: { top, bottom, left, right },
-      maxZoom: this.dimension === '3d' ? 18 : 18.6,
-      pitch: this.dimension === '3d' && !this.drawMode ? PITCH_3D : 0,
-      bearing,
-      duration: instant || reducedMotion() ? 0 : 900,
-    });
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+    if (!W || !H) return;
+    const phone = W < 700;
+    const m = phone ? 16 : 40;
+    const p = this.padding;
+    // Keep the padding inside the canvas.
+    const room = (a: number, b: number, size: number) => (a + b + 2 * m < size - 80 ? [a + m, b + m] : [m, m]);
+    const [left, right] = room(p.left, p.right, W);
+    // On a phone the plot's near corners sit just above the sheet: keep a little more room under them.
+    const [top, bottom] = room(p.top, p.bottom + (phone ? 28 : 0), H);
+    const pitch = this.dimension === '3d' && !this.drawMode ? PITCH_3D : 0;
+    const rad = (pitch * Math.PI) / 180;
+    const b = (bearing * Math.PI) / 180;
+    const centre = points.reduce<[number, number]>((s, q) => [s[0] + q[0] / points.length, s[1] + q[1] / points.length], [0, 0]);
+    const proj = makeProjection(centre);
+    // Screen axes on the ground: right, and up (away from the camera).
+    const rightAx = [Math.cos(b), -Math.sin(b)];
+    const upAx = [Math.sin(b), Math.cos(b)];
+    // Where each point lands on screen, in metres (tilted view drawn without perspective): ground points,
+    // and the same points raised to the building's height.
+    const rise = this.dimension === '3d' && this.plot.ring.length ? this.frameHeight * Math.sin(rad) : 0;
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let s0 = Infinity;
+    let s1 = -Infinity;
+    for (const q of points) {
+      const [x, y] = proj.toXY(q);
+      const u = x * rightAx[0] + y * rightAx[1];
+      const s = (x * upAx[0] + y * upAx[1]) * Math.cos(rad);
+      u0 = Math.min(u0, u);
+      u1 = Math.max(u1, u);
+      s0 = Math.min(s0, s);
+      s1 = Math.max(s1, s + rise);
+    }
+    // Perspective makes the near side larger than the far side: leave a share for it in 3D.
+    const slack = pitch ? (phone ? 1.28 : 1.18) : 1;
+    const availW = Math.max(40, W - left - right);
+    const availH = Math.max(40, H - top - bottom);
+    const mpp = Math.max(((u1 - u0) * slack) / availW, ((s1 - s0) * slack) / availH, 0.05);
+    const maxZoom = pitch ? 18.1 : 18.6;
+    const zoom = Math.min(maxZoom, Math.log2((EARTH * Math.cos((centre[1] * Math.PI) / 180)) / (512 * mpp)));
+    const mppAt = (EARTH * Math.cos((centre[1] * Math.PI) / 180)) / (512 * 2 ** zoom);
+    // The free area's centre sits (left - right) / 2 px right and (top - bottom) / 2 px below the screen centre.
+    const uc = (u0 + u1) / 2 - ((left - right) / 2) * mppAt;
+    const sc = (s0 + s1) / 2 + ((top - bottom) / 2) * mppAt;
+    const v = pitch ? sc / Math.cos(rad) : sc;
+    const target = proj.toLngLat([uc * rightAx[0] + v * upAx[0], uc * rightAx[1] + v * upAx[1]]);
+    this.map.easeTo({ center: target, zoom, pitch, bearing, duration: instant || reducedMotion() ? 0 : 800 });
   }
 
   /** Back to the plot (or the whole zone) from the default angle. */
@@ -442,17 +574,26 @@ export class MapController {
     this.map.easeTo({ bearing: 0, duration: reducedMotion() ? 0 : 300 });
   }
 
+  /** Loads the base map once, with both themes in it; the theme is never switched by reloading it. */
   private loadStyle(): void {
-    this.installed = false;
-    this.contextAdded = false;
-    this.map.setStyle(STYLES[this.theme], { diff: false, transformStyle: (_prev, next) => trimBasemap(next) });
+    const fade = reducedMotion() ? 0 : THEME_FADE;
+    this.fade = fade;
+    loadBasemaps()
+      .then(({ light, dark }) => {
+        this.basemap = mergeStyles(light, dark, this.theme, readPalette()['--map-ground'], fade);
+        this.map.setStyle(this.basemap.style);
+      })
+      .catch(() => {
+        // The style files could not be read here: let MapLibre try the theme's own style.
+        this.map.setStyle(STYLE_URLS[this.theme]);
+      });
   }
 
   private install(): void {
     const c = readPalette();
-    // A soft light from the upper left of the screen, so the faces of the 3D buildings and the allowed space
-    // take different shades and read as volumes.
-    this.map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: this.theme === 'dark' ? 0.28 : 0.42, position: [1.4, 210, 38] });
+    this.palette = c;
+    this.overlay.setPalette(c);
+    this.setLight();
     const firstSymbol = this.map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     addPlotFill(this.map, c, firstSymbol);
     addPlotLines(this.map, c);
@@ -462,14 +603,23 @@ export class MapController {
     const ids = [...this.order.filter((id) => this.solids.has(id)), ...[...this.solids.keys()].filter((id) => !this.order.includes(id))];
     for (const id of ids) {
       const set = this.solids.get(id);
-      if (set) putSolids(this.map, id, set, c, OVERLAY_LAYER);
+      if (set) this.tones.set(id, putSolids(this.map, id, set, c, OVERLAY_LAYER, this.opacityFade()));
     }
     updatePlot(this.map, this.plot);
+    // The theme may have changed while the style was loading.
+    if (this.basemap) {
+      const base = this.basemap;
+      showTheme(this.map, base, this.theme, c['--map-ground']);
+      this.map.once('idle', () => {
+        warmUp(this.map, base, this.theme, () => this.theme);
+        this.map.once('render', () => setFade(this.map, base, this.fade));
+      });
+    }
   }
 
   private addContext(): void {
     if (!this.bundle) return;
-    const c = readPalette();
+    const c = this.palette ?? readPalette();
     const geo = siteGeoJson(this.bundle);
     addGroundLayers(this.map, geo, c, PLOT_LAYER.fill);
     addBuildingLayers(this.map, geo, c, PLOT_LAYER.casing);
@@ -477,7 +627,7 @@ export class MapController {
     this.contextAdded = true;
     setGhosts(this.map, this.ghosts, this.crossing);
     setFlatBuildings(this.map, this.flat);
-    if (this.contextOpacity !== 1) this.map.setPaintProperty(LAYER.buildings, 'fill-extrusion-opacity', this.contextOpacity);
+    if (this.contextOpacity !== 1) setBuildingsOpacity(this.map, this.contextOpacity);
     this.applyClearance();
   }
 
@@ -491,18 +641,4 @@ export class MapController {
     const stations = near && c ? { ...geo.stations, features: geo.stations.features.filter((f) => Math.hypot(...near.toXY(f.geometry.coordinates as LngLat)) > c.radius) } : geo.stations;
     (this.map.getSource(LAYER.stations) as import('maplibre-gl').GeoJSONSource | undefined)?.setData(stations);
   }
-}
-
-/** Hides the basemap's buildings and road names, and sets its ground to the theme's colour. */
-function trimBasemap(next: StyleSpecification): StyleSpecification {
-  const ground = readPalette()['--map-ground'];
-  const layers = next.layers.map((l): LayerSpecification => {
-    if (l.type === 'background') return { ...l, paint: { ...l.paint, 'background-color': ground } };
-    if ('source-layer' in l && l['source-layer'] && HIDDEN_SOURCE_LAYERS.has(l['source-layer'])) {
-      return { ...l, layout: { ...l.layout, visibility: 'none' } } as LayerSpecification;
-    }
-    if (l.type === 'symbol') return { ...l, maxzoom: Math.min(l.maxzoom ?? 24, BASEMAP_LABEL_MAXZOOM) };
-    return l;
-  });
-  return { ...next, layers };
 }

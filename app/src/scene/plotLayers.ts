@@ -100,3 +100,19 @@ export function updatePlot(map: MlMap, v: PlotView): void {
   (map.getSource(PLOT_LAYER.edges) as GeoJSONSource | undefined)?.setData(edgeData(v));
   (map.getSource(PLOT_LAYER.draft) as GeoJSONSource | undefined)?.setData(draftData(v));
 }
+
+/**
+ * Recolours the plot outline for a palette: the colours set per feature (fill, edges by kind) and the
+ * uniform ones separately, since a per-feature change makes MapLibre re-read the source.
+ */
+export function recolourPlot(map: MlMap, c: Palette, which: { uniform: boolean; perFeature: boolean }): void {
+  if (!map.getLayer(PLOT_LAYER.edges)) return;
+  if (which.perFeature) {
+    map.setPaintProperty(PLOT_LAYER.fill, 'fill-color', ['case', ['get', 'invalid'], c['--fail'], c['--ink']]);
+    map.setPaintProperty(PLOT_LAYER.edges, 'line-color', ['match', ['get', 'kind'], 'road', c['--map-road'], 'waterway', c['--edge-waterway'], c['--edge-neighbour']]);
+  }
+  if (which.uniform) {
+    map.setPaintProperty(PLOT_LAYER.casing, 'line-color', c['--map-label-halo']);
+    map.setPaintProperty(PLOT_LAYER.draft, 'line-color', c['--ink']);
+  }
+}

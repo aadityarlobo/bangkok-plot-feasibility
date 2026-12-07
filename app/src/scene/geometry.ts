@@ -72,10 +72,36 @@ export function outlineAt(multi: readonly Polygon[], z: number): Segment[] {
   return out;
 }
 
-/** Upright lines at every corner of a multipolygon, from `z0` to `z1`. */
-export function uprights(multi: readonly Polygon[], z0: number, z1: number): Segment[] {
+/** Turn at corner i of a ring, degrees (0 where the ring runs straight on). */
+function turnAt(ring: readonly LngLat[], i: number): number {
+  const n = ring.length;
+  const k = Math.cos((ring[i][1] * Math.PI) / 180);
+  const a = ring[(i - 1 + n) % n];
+  const p = ring[i];
+  const b = ring[(i + 1) % n];
+  const d0 = [(p[0] - a[0]) * k, p[1] - a[1]];
+  const d1 = [(b[0] - p[0]) * k, b[1] - p[1]];
+  const l = Math.hypot(d0[0], d0[1]) * Math.hypot(d1[0], d1[1]);
+  if (!l) return 0;
+  const cos = Math.max(-1, Math.min(1, (d0[0] * d1[0] + d0[1] * d1[1]) / l));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/**
+ * Upright lines at the corners of a multipolygon, from `z0` to `z1`. Corners where the outline turns by
+ * less than `minTurn` degrees (points along a nearly straight edge) get none, so only real corners show.
+ */
+export function uprights(multi: readonly Polygon[], z0: number, z1: number, minTurn = 0): Segment[] {
   const out: Segment[] = [];
-  for (const poly of multi) for (const r of poly) for (const p of openRing(r)) out.push({ a: [p[0], p[1], z0], b: [p[0], p[1], z1] });
+  for (const poly of multi) {
+    for (const r of poly) {
+      const ring = openRing(r);
+      ring.forEach((p, i) => {
+        if (minTurn > 0 && turnAt(ring, i) < minTurn) return;
+        out.push({ a: [p[0], p[1], z0], b: [p[0], p[1], z1] });
+      });
+    }
+  }
   return out;
 }
 
@@ -91,7 +117,7 @@ const sameShape = (a: readonly Polygon[], b: readonly Polygon[]): boolean => JSO
  * The crisp outline of a stack of slices: one outline wherever the shape changes (the top of each step
  * and its foot), and the uprights of each step. Runs of identical slices draw as one block.
  */
-export function stackEdges(levels: readonly Level[]): Segment[] {
+export function stackEdges(levels: readonly Level[], minTurn = 0): Segment[] {
   const out: Segment[] = [];
   let i = 0;
   while (i < levels.length) {
@@ -100,7 +126,7 @@ export function stackEdges(levels: readonly Level[]): Segment[] {
     const { polygons } = levels[i];
     const z0 = levels[i].base;
     const z1 = levels[j].top;
-    out.push(...outlineAt(polygons, z0), ...outlineAt(polygons, z1), ...uprights(polygons, z0, z1));
+    out.push(...outlineAt(polygons, z0), ...outlineAt(polygons, z1), ...uprights(polygons, z0, z1, minTurn));
     i = j + 1;
   }
   return out;

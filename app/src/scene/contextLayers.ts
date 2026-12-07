@@ -5,6 +5,8 @@
 import type { ExpressionSpecification, FillExtrusionLayerSpecification, Map as MlMap } from 'maplibre-gl';
 import type { Palette } from './colours';
 import type { SiteGeoJson } from './geojson';
+import { setPaint } from './basemap';
+import { mixColour } from './colours';
 
 export const LAYER = {
   roadAreas: 'site-road-areas',
@@ -37,11 +39,29 @@ export function addGroundLayers(map: MlMap, geo: SiteGeoJson, c: Palette, before
   );
 }
 
+/**
+ * Taller buildings take a slightly darker tone, so the skyline reads in depth without competing with the
+ * plot. The tone steps by height band, one layer per band, each in a single colour: a colour that varies
+ * per building would make MapLibre re-read all 10,000 buildings whenever the theme changes.
+ */
+const BANDS: { id: string; filter: ExpressionSpecification; height: number | null }[] = [
+  { id: LAYER.buildings, filter: ['all', ['get', 'known'], ['<', ['get', 'height'], 20]], height: 12 },
+  { id: `${LAYER.buildings}-20`, filter: ['all', ['get', 'known'], ['>=', ['get', 'height'], 20], ['<', ['get', 'height'], 35]], height: 27 },
+  { id: `${LAYER.buildings}-35`, filter: ['all', ['get', 'known'], ['>=', ['get', 'height'], 35], ['<', ['get', 'height'], 55]], height: 45 },
+  { id: `${LAYER.buildings}-55`, filter: ['all', ['get', 'known'], ['>=', ['get', 'height'], 55], ['<', ['get', 'height'], 80]], height: 67 },
+  { id: `${LAYER.buildings}-80`, filter: ['all', ['get', 'known'], ['>=', ['get', 'height'], 80]], height: 90 },
+  { id: `${LAYER.buildings}-unknown`, filter: ['!', ['get', 'known']], height: null },
+];
+
+/** The 3D building layers, one per height band. */
+export const BUILDING_LAYERS = BANDS.map((b) => b.id);
+
+const bandColour = (c: Palette, h: number | null): string =>
+  h === null ? c['--context-building-unknown'] : mixColour(c['--context-building'], c['--context-building-tall'], Math.min(1, Math.max(0, (h - 12) / 78)));
+
 export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, beforeId: string | undefined): void {
   map.addSource(LAYER.buildings, { type: 'geojson', data: geo.buildings, tolerance: 0.25, buffer: 64 });
   const paint: FillExtrusionLayerSpecification['paint'] = {
-    // Taller buildings take a slightly darker tone, so the skyline reads in depth without competing with the plot.
-    'fill-extrusion-color': ['case', ['get', 'known'], ['interpolate', ['linear'], ['get', 'height'], 12, c['--context-building'], 90, c['--context-building-tall']], c['--context-building-unknown']],
     'fill-extrusion-height': ['get', 'height'],
     'fill-extrusion-base': 0,
     'fill-extrusion-vertical-gradient': true,
@@ -52,7 +72,19 @@ export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, befo
     { id: LAYER.ghosts, type: 'line', source: LAYER.buildings, minzoom: 13, filter: ['in', ['get', 'id'], ['literal', []]], paint: { 'line-color': c['--ghost-outline'], 'line-width': 1.5, 'line-dasharray': [2, 2] } },
     beforeId,
   );
-  map.addLayer({ id: LAYER.buildings, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, paint: { ...paint, 'fill-extrusion-opacity': 1 } }, beforeId);
+  for (const b of BANDS) {
+    map.addLayer(
+      {
+        id: b.id,
+        type: 'fill-extrusion',
+        source: LAYER.buildings,
+        minzoom: 13,
+        filter: b.filter,
+        paint: { ...paint, 'fill-extrusion-color': bandColour(c, b.height), 'fill-extrusion-opacity': 1, 'fill-extrusion-opacity-transition': { duration: 300, delay: 0 } },
+      },
+      beforeId,
+    );
+  }
   // Neighbouring buildings that cross the plot outline but are kept: see-through, footprint outlined, so the
   // design behind them shows.
   const none: ExpressionSpecification = ['in', ['get', 'id'], ['literal', []]];
@@ -60,7 +92,10 @@ export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, befo
     { id: LAYER.crossingLine, type: 'line', source: LAYER.buildings, minzoom: 13, filter: none, paint: { 'line-color': c['--crossing-outline'], 'line-width': 1.5, 'line-opacity': 0.8 } },
     beforeId,
   );
-  map.addLayer({ id: LAYER.crossing, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, filter: none, paint: { ...paint, 'fill-extrusion-opacity': CROSSING_OPACITY } }, beforeId);
+  map.addLayer(
+    { id: LAYER.crossing, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, filter: none, paint: { ...paint, 'fill-extrusion-color': c['--context-building'], 'fill-extrusion-opacity': CROSSING_OPACITY } },
+    beforeId,
+  );
   // Flat footprints, for drawing a plot and the 2D view: shown in place of the 3D buildings.
   map.addLayer(
     { id: LAYER.flat, type: 'fill', source: LAYER.buildings, minzoom: 13, layout: { visibility: 'none' }, paint: { 'fill-color': c['--context-building'], 'fill-opacity': 0.75 } },
@@ -78,7 +113,7 @@ export const CROSSING_OPACITY = 0.25;
 /** Flat footprints in place of the 3D buildings (drawing a plot, the 2D view), or back to 3D. */
 export function setFlatBuildings(map: MlMap, flat: boolean): void {
   if (!map.getLayer(LAYER.buildings)) return;
-  for (const id of [LAYER.buildings, LAYER.crossing]) map.setLayoutProperty(id, 'visibility', flat ? 'none' : 'visible');
+  for (const id of [...BUILDING_LAYERS, LAYER.crossing]) map.setLayoutProperty(id, 'visibility', flat ? 'none' : 'visible');
   for (const id of [LAYER.flat, LAYER.flatLine]) map.setLayoutProperty(id, 'visibility', flat ? 'visible' : 'none');
 }
 
@@ -119,11 +154,45 @@ export function setGhosts(map: MlMap, ids: readonly number[], crossing: readonly
   const list: ExpressionSpecification = ['literal', [...ids]];
   const across: ExpressionSpecification = ['literal', [...crossing]];
   const hidden: ExpressionSpecification = ['literal', [...ids, ...crossing]];
-  map.setFilter(LAYER.buildings, ids.length || crossing.length ? ['!', ['in', ['get', 'id'], hidden]] : null);
+  for (const b of BANDS) map.setFilter(b.id, ids.length || crossing.length ? ['all', b.filter, ['!', ['in', ['get', 'id'], hidden]]] : b.filter);
   map.setFilter(LAYER.ghosts, ['in', ['get', 'id'], list]);
   map.setFilter(LAYER.crossing, ['in', ['get', 'id'], across]);
   map.setFilter(LAYER.crossingLine, ['in', ['get', 'id'], across]);
   // Flat, a crossing building keeps only its outline, so the plan under it shows.
   map.setFilter(LAYER.flat, ids.length || crossing.length ? ['!', ['in', ['get', 'id'], hidden]] : null);
   map.setFilter(LAYER.flatLine, ids.length || crossing.length ? ['!', ['in', ['get', 'id'], hidden]] : null);
+}
+
+/** Every colour of the site layers for a palette: layer, paint property, value. */
+function contextColours(c: Palette): [string, string, unknown][] {
+  const text = (id: string): [string, string, unknown][] => [
+    [id, 'text-color', c['--map-label']],
+    [id, 'text-halo-color', c['--map-label-halo']],
+  ];
+  return [
+    [LAYER.roadAreas, 'fill-color', c['--road-surface']],
+    [LAYER.neighbours, 'line-color', c['--zone-outline']],
+    [LAYER.zone, 'line-color', c['--zone-outline']],
+    [LAYER.ghosts, 'line-color', c['--ghost-outline']],
+    ...BANDS.map((b): [string, string, unknown] => [b.id, 'fill-extrusion-color', bandColour(c, b.height)]),
+    [LAYER.crossingLine, 'line-color', c['--crossing-outline']],
+    [LAYER.crossing, 'fill-extrusion-color', c['--context-building']],
+    [LAYER.flat, 'fill-color', c['--context-building']],
+    [LAYER.flatLine, 'line-color', c['--context-building-tall']],
+    ...text(LAYER.roadLabels),
+    [LAYER.stations, 'circle-color', c['--station']],
+    [LAYER.stations, 'circle-stroke-color', c['--map-label-halo']],
+    ...text(LAYER.stationLabels),
+  ];
+}
+
+/** Recolours the site layers for a palette (every colour here is one per layer, so this is cheap). */
+export function recolourContext(map: MlMap, c: Palette): void {
+  if (!map.getLayer(LAYER.buildings)) return;
+  for (const [id, prop, value] of contextColours(c)) setPaint(map, id, prop, value);
+}
+
+/** Fades the 3D buildings, so a rule's effect stands out. */
+export function setBuildingsOpacity(map: MlMap, opacity: number): void {
+  for (const id of BUILDING_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'fill-extrusion-opacity', opacity);
 }

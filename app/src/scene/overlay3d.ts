@@ -1,14 +1,20 @@
-// A custom WebGL layer for what fill-extrusions cannot draw: crisp 3D edge lines (the steps of the
-// allowed space, the edge of every floor plate), translucent planes (the height slope), and labels pinned
-// to points in 3D. It shares MapLibre's depth buffer, so buildings hide what is behind them.
+// A custom WebGL layer for what fill-extrusions cannot draw: crisp 3D edge lines of a set width in pixels
+// (the steps of the allowed space, the floors and silhouette of a design), translucent planes (the height
+// slope), and labels pinned to points in 3D. It shares MapLibre's depth buffer, so buildings hide what is
+// behind them.
 //
 // Positions are kept relative to an origin near the plot and the origin is folded into the matrix in
 // double precision, so lines a few centimetres apart do not shimmer in single-precision floats.
+// Colours may be palette tokens ("--scene-space-edge"); they are resolved against the palette the map
+// controller sets, so a theme change recolours the lines without the scene being rebuilt.
 
 import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map as MlMap } from 'maplibre-gl';
+import { isToken, parseColour, type Palette } from './colours';
 import type { P3, Segment } from './geometry';
 
-export type LabelTone = 'ink' | 'fail' | 'setback' | 'height' | 'area' | 'open' | 'road';
+export { parseColour } from './colours';
+
+export type LabelTone = 'ink' | 'fail' | 'setback' | 'height' | 'area' | 'open' | 'road' | 'tag' | 'tag-compare';
 
 export interface SceneLabel {
   at: P3;
@@ -20,9 +26,13 @@ export interface SceneLabel {
 
 export interface LineSet {
   segments: readonly Segment[];
-  /** CSS colour (#rrggbb or rgba()). */
+  /** A palette token (--name) or a CSS colour (#rrggbb or rgba()). */
   colour: string;
   alpha?: number;
+  /** Width in CSS pixels; default 1. */
+  width?: number;
+  /** Also drawn where something stands in front, at this share of `alpha` (to see one design inside another). */
+  xray?: number;
 }
 
 export interface TriangleSet {
@@ -39,15 +49,41 @@ export interface OverlayPart {
 
 export const OVERLAY_LAYER = 'result-overlay';
 
-const VERT = `#version 300 es
+// Lines are drawn as screen-space quads: each vertex carries its own end and the other end of the
+// segment, and is pushed sideways by half the width in pixels.
+const LINE_VERT = `#version 300 es
 uniform mat4 u_matrix;
 uniform float u_bias;
+uniform vec2 u_viewport;
+in vec3 a_pos;
+in vec3 a_other;
+in float a_side;
+in float a_width;
+in vec4 a_color;
+out vec4 v_color;
+void main() {
+  vec4 p = u_matrix * vec4(a_pos, 1.0);
+  vec4 o = u_matrix * vec4(a_other, 1.0);
+  vec2 half_vp = u_viewport * 0.5;
+  vec2 ps = p.xy / p.w * half_vp;
+  vec2 os = o.xy / max(o.w, 1e-6) * half_vp;
+  vec2 d = os - ps;
+  float len = length(d);
+  vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
+  vec2 n = vec2(-dir.y, dir.x);
+  p.xy += n * a_side * a_width * 0.5 / half_vp * p.w;
+  p.z -= u_bias * p.w;
+  gl_Position = p;
+  v_color = a_color;
+}`;
+
+const TRI_VERT = `#version 300 es
+uniform mat4 u_matrix;
 in vec3 a_pos;
 in vec4 a_color;
 out vec4 v_color;
 void main() {
   gl_Position = u_matrix * vec4(a_pos, 1.0);
-  gl_Position.z -= u_bias * gl_Position.w;
   v_color = a_color;
 }`;
 
@@ -59,24 +95,27 @@ void main() {
   frag = vec4(v_color.rgb * v_color.a, v_color.a);
 }`;
 
-/** Parses #rgb, #rrggbb and rgba() into 0..1 floats. */
-export function parseColour(css: string, alpha = 1): [number, number, number, number] {
-  const s = css.trim();
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
-  if (hex) {
-    const h = hex[1].length === 3 ? hex[1].replace(/./g, (c) => c + c) : hex[1];
-    const n = parseInt(h, 16);
-    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, alpha];
-  }
-  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/.exec(s);
-  if (m) return [Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255, (m[4] === undefined ? 1 : Number(m[4])) * alpha];
-  return [0.5, 0.5, 0.5, alpha];
+/** Floats per line vertex: pos 3, other 3, side 1, width 1, colour 4. */
+const LINE_STRIDE = 12;
+const TRI_STRIDE = 7;
+
+/** Inline looks for the letter tags over designs; the other tones are styled in map.css. */
+const TAG_STYLE: Partial<Record<LabelTone, Partial<CSSStyleDeclaration>>> = {
+  tag: { background: 'var(--accent)', color: 'var(--accent-ink)', boxShadow: '0 0 0 1.5px var(--accent-ink), 0 2px 8px rgba(0, 0, 0, 0.2)', fontSize: '13px', fontWeight: '700', padding: '2px 9px' },
+  'tag-compare': { background: 'var(--glass-bg-solid)', color: 'var(--ink)', boxShadow: '0 0 0 2px #4f86c2, 0 2px 8px rgba(0, 0, 0, 0.2)', fontSize: '13px', fontWeight: '700', padding: '2px 9px' },
+};
+
+interface Programs {
+  line: WebGLProgram;
+  tri: WebGLProgram;
 }
 
 interface Buffers {
   lines: WebGLBuffer;
+  xray: WebGLBuffer;
   tris: WebGLBuffer;
   lineCount: number;
+  xrayCount: number;
   triCount: number;
 }
 
@@ -90,8 +129,9 @@ export class Overlay3D implements CustomLayerInterface {
   private dirty = true;
   private map: MlMap | null = null;
   private gl: WebGL2RenderingContext | null = null;
-  private program: WebGLProgram | null = null;
+  private programs: Programs | null = null;
   private buffers: Buffers | null = null;
+  private palette: Palette | null = null;
   private readonly labelBox: HTMLDivElement;
   private labelEls: { el: HTMLDivElement; label: SceneLabel }[] = [];
   private labelsDirty = true;
@@ -107,11 +147,23 @@ export class Overlay3D implements CustomLayerInterface {
 
   /** Replaces what one named part draws; an empty part clears it. */
   set(key: string, part: OverlayPart | null): void {
-    if (part && (part.lines?.length || part.triangles?.length || part.labels?.length)) this.parts.set(key, part);
-    else if (this.parts.has(key)) this.parts.delete(key);
-    else return;
+    if (part && (part.lines?.length || part.triangles?.length || part.labels?.length)) {
+      const prev = this.parts.get(key);
+      this.parts.set(key, part);
+      // Labels are DOM nodes: rebuild them only when they changed.
+      if (!prev || !sameLabels(prev.labels, part.labels)) this.labelsDirty = true;
+    } else if (this.parts.has(key)) {
+      if (this.parts.get(key)?.labels?.length) this.labelsDirty = true;
+      this.parts.delete(key);
+    } else return;
     this.dirty = true;
-    this.labelsDirty = true;
+    this.map?.triggerRepaint();
+  }
+
+  /** The colours tokens resolve to; set again on every step of a theme change. */
+  setPalette(p: Palette): void {
+    this.palette = p;
+    this.dirty = true;
     this.map?.triggerRepaint();
   }
 
@@ -126,55 +178,77 @@ export class Overlay3D implements CustomLayerInterface {
 
   onAdd(map: MlMap, gl: WebGL2RenderingContext): void {
     this.map = map;
-    if (this.gl !== gl || !this.program) {
+    if (this.gl !== gl || !this.programs) {
       this.gl = gl;
-      this.program = this.compile(gl);
-      this.buffers = { lines: gl.createBuffer(), tris: gl.createBuffer(), lineCount: 0, triCount: 0 };
+      this.programs = { line: this.compile(gl, LINE_VERT), tri: this.compile(gl, TRI_VERT) };
+      this.buffers = { lines: gl.createBuffer(), xray: gl.createBuffer(), tris: gl.createBuffer(), lineCount: 0, xrayCount: 0, triCount: 0 };
     }
     this.dirty = true;
     this.labelsDirty = true;
   }
 
   onRemove(): void {
-    // Buffers and program are kept: the same context comes back when the theme swaps the style.
     for (const l of this.labelEls) l.el.style.visibility = 'hidden';
   }
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
     const map = this.map;
-    if (!map || !this.program || !this.buffers) return;
+    if (!map || !this.programs || !this.buffers) return;
     if (this.dirty) this.upload(gl);
     const matrix = this.matrix(options.modelViewProjectionMatrix as ArrayLike<number>, map);
-    if (matrix && (this.buffers.lineCount || this.buffers.triCount)) {
-      gl.useProgram(this.program);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.program, 'u_matrix'), false, new Float32Array(matrix));
-      const pos = gl.getAttribLocation(this.program, 'a_pos');
-      const col = gl.getAttribLocation(this.program, 'a_color');
-      const bias = gl.getUniformLocation(this.program, 'u_bias');
+    if (matrix && (this.buffers.lineCount || this.buffers.triCount || this.buffers.xrayCount)) {
+      const m = new Float32Array(matrix);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(false);
-      const draw = (buffer: WebGLBuffer, count: number, mode: number, b: number) => {
+      gl.disable(gl.CULL_FACE);
+      if (this.buffers.triCount) {
+        const p = this.programs.tri;
+        gl.useProgram(p);
+        gl.uniformMatrix4fv(gl.getUniformLocation(p, 'u_matrix'), false, m);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.tris);
+        const attrs = [this.attr(gl, p, 'a_pos', 3, TRI_STRIDE, 0), this.attr(gl, p, 'a_color', 4, TRI_STRIDE, 3)];
+        gl.drawArrays(gl.TRIANGLES, 0, this.buffers.triCount);
+        for (const a of attrs) if (a >= 0) gl.disableVertexAttribArray(a);
+      }
+      const p = this.programs.line;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(gl.getUniformLocation(p, 'u_matrix'), false, m);
+      gl.uniform1f(gl.getUniformLocation(p, 'u_bias'), 0.00004);
+      gl.uniform2f(gl.getUniformLocation(p, 'u_viewport'), gl.drawingBufferWidth, gl.drawingBufferHeight);
+      const lines = (buffer: WebGLBuffer, count: number) => {
         if (!count) return;
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.enableVertexAttribArray(pos);
-        gl.vertexAttribPointer(pos, 3, gl.FLOAT, false, 28, 0);
-        gl.enableVertexAttribArray(col);
-        gl.vertexAttribPointer(col, 4, gl.FLOAT, false, 28, 12);
-        gl.uniform1f(bias, b);
-        gl.drawArrays(mode, 0, count);
+        const attrs = [
+          this.attr(gl, p, 'a_pos', 3, LINE_STRIDE, 0),
+          this.attr(gl, p, 'a_other', 3, LINE_STRIDE, 3),
+          this.attr(gl, p, 'a_side', 1, LINE_STRIDE, 6),
+          this.attr(gl, p, 'a_width', 1, LINE_STRIDE, 7),
+          this.attr(gl, p, 'a_color', 4, LINE_STRIDE, 8),
+        ];
+        gl.drawArrays(gl.TRIANGLES, 0, count);
+        for (const a of attrs) if (a >= 0) gl.disableVertexAttribArray(a);
       };
-      draw(this.buffers.tris, this.buffers.triCount, gl.TRIANGLES, 0);
-      draw(this.buffers.lines, this.buffers.lineCount, gl.LINES, 0.00004);
-      gl.disableVertexAttribArray(pos);
-      gl.disableVertexAttribArray(col);
+      // Hidden parts first, faint and through everything; then the visible lines on top.
+      gl.disable(gl.DEPTH_TEST);
+      lines(this.buffers.xray, this.buffers.xrayCount);
+      gl.enable(gl.DEPTH_TEST);
+      lines(this.buffers.lines, this.buffers.lineCount);
     }
     this.placeLabels(matrix, map);
   }
 
-  private compile(gl: WebGL2RenderingContext): WebGLProgram {
+  private attr(gl: WebGL2RenderingContext, p: WebGLProgram, name: string, size: number, stride: number, offset: number): number {
+    const loc = gl.getAttribLocation(p, name);
+    if (loc < 0) return loc;
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride * 4, offset * 4);
+    return loc;
+  }
+
+  private compile(gl: WebGL2RenderingContext, vert: string): WebGLProgram {
     const shader = (type: number, src: string) => {
       const s = gl.createShader(type) as WebGLShader;
       gl.shaderSource(s, src);
@@ -183,44 +257,94 @@ export class Overlay3D implements CustomLayerInterface {
       return s;
     };
     const p = gl.createProgram();
-    gl.attachShader(p, shader(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(p, shader(gl.VERTEX_SHADER, vert));
     gl.attachShader(p, shader(gl.FRAGMENT_SHADER, FRAG));
     gl.linkProgram(p);
     return p;
+  }
+
+  private colour(c: string, alpha: number): [number, number, number, number] {
+    const css = isToken(c) ? (this.palette?.[c] ?? '#808080') : c;
+    return parseColour(css, alpha);
   }
 
   private upload(gl: WebGL2RenderingContext): void {
     this.dirty = false;
     const buffers = this.buffers;
     if (!buffers) return;
-    const lines: number[] = [];
-    const tris: number[] = [];
     let origin = this.origin;
-    const push = (out: number[], p: P3, c: [number, number, number, number]) => {
+    const local = (p: P3): [number, number, number] => {
       const m = MercatorCoordinate.fromLngLat([p[0], p[1]]);
       if (!origin) origin = { x: m.x, y: m.y };
-      out.push(m.x - origin.x, m.y - origin.y, p[2], c[0], c[1], c[2], c[3]);
+      return [m.x - origin.x, m.y - origin.y, p[2]];
     };
+    let nLines = 0;
+    let nX = 0;
+    let nTris = 0;
+    for (const part of this.parts.values()) {
+      for (const set of part.triangles ?? []) nTris += set.triangles.length * 3;
+      for (const set of part.lines ?? []) {
+        nLines += set.segments.length * 6;
+        if (set.xray) nX += set.segments.length * 6;
+      }
+    }
+    const lines = new Float32Array(nLines * LINE_STRIDE);
+    const xray = new Float32Array(nX * LINE_STRIDE);
+    const tris = new Float32Array(nTris * TRI_STRIDE);
+    let li = 0;
+    let xi = 0;
+    let ti = 0;
     for (const part of this.parts.values()) {
       for (const set of part.triangles ?? []) {
-        const c = parseColour(set.colour, set.alpha);
-        for (const t of set.triangles) for (const p of t) push(tris, p, c);
+        const c = this.colour(set.colour, set.alpha);
+        for (const t of set.triangles) {
+          for (const p of t) {
+            tris.set(local(p), ti);
+            tris.set(c, ti + 3);
+            ti += TRI_STRIDE;
+          }
+        }
       }
       for (const set of part.lines ?? []) {
-        const c = parseColour(set.colour, set.alpha ?? 1);
+        const c = this.colour(set.colour, set.alpha ?? 1);
+        const cx = set.xray ? this.colour(set.colour, (set.alpha ?? 1) * set.xray) : null;
+        const w = (set.width ?? 1) * (window.devicePixelRatio || 1);
         for (const s of set.segments) {
-          push(lines, s.a, c);
-          push(lines, s.b, c);
+          const a = local(s.a);
+          const b = local(s.b);
+          // Two triangles: (a,+) (a,-) (b,+) and (b,+) (a,-) (b,-). The side flips at b, whose "other" is a.
+          const quad = (out: Float32Array, i: number, col: number[]): number => {
+            const put = (p: number[], o: number[], side: number) => {
+              out.set(p, i);
+              out.set(o, i + 3);
+              out[i + 6] = side;
+              out[i + 7] = w;
+              out.set(col, i + 8);
+              i += LINE_STRIDE;
+            };
+            put(a, b, 1);
+            put(a, b, -1);
+            put(b, a, -1);
+            put(b, a, -1);
+            put(a, b, -1);
+            put(b, a, 1);
+            return i;
+          };
+          li = quad(lines, li, c);
+          if (cx) xi = quad(xray, xi, cx);
         }
       }
     }
     this.origin = origin;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffers.lines);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, lines, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.xray);
+    gl.bufferData(gl.ARRAY_BUFFER, xray, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffers.tris);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tris), gl.DYNAMIC_DRAW);
-    buffers.lineCount = lines.length / 7;
-    buffers.triCount = tris.length / 7;
+    gl.bufferData(gl.ARRAY_BUFFER, tris, gl.DYNAMIC_DRAW);
+    buffers.xrayCount = nX;
+    buffers.lineCount = nLines;
+    buffers.triCount = nTris;
   }
 
   /** The camera matrix for positions relative to the origin, in mercator units (x, y) and metres (z). */
@@ -249,13 +373,16 @@ export class Overlay3D implements CustomLayerInterface {
         for (const label of part.labels ?? []) {
           const el = document.createElement('div');
           el.className = `scene-label is-${label.tone}${label.place === 'centre' ? ' is-centred' : ''}`;
+          const look = TAG_STYLE[label.tone];
+          if (look) Object.assign(el.style, look);
           el.textContent = label.text;
           this.labelBox.appendChild(el);
           this.labelEls.push({ el, label });
         }
       }
-      // Road names give way to the rule labels when they would overlap.
-      this.labelEls.sort((x, y) => Number(x.label.tone === 'road') - Number(y.label.tone === 'road'));
+      // Letter tags first, then rule labels; road names give way to both when they would overlap.
+      const rank = (l: SceneLabel) => (l.tone === 'tag' || l.tone === 'tag-compare' ? 0 : l.tone === 'road' ? 2 : 1);
+      this.labelEls.sort((x, y) => rank(x.label) - rank(y.label));
     }
     if (!this.labelEls.length) return;
     const canvas = map.getCanvas();
@@ -298,4 +425,10 @@ export class Overlay3D implements CustomLayerInterface {
       el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
     }
   }
+}
+
+function sameLabels(a: readonly SceneLabel[] | undefined, b: readonly SceneLabel[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((x, i) => x.text === b[i].text && x.tone === b[i].tone && x.place === b[i].place && x.at[0] === b[i].at[0] && x.at[1] === b[i].at[1] && x.at[2] === b[i].at[2]);
 }
