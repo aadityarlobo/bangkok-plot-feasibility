@@ -116,6 +116,60 @@ export function autoMatch(index: RoadIndex, a: LngLat, b: LngLat): RoadMatch | n
   return best;
 }
 
+// ---------------------------------------------------------------- pass 2: the nearest road
+
+/** Pass 2 takes the nearest road only when its edge is at most this far from the plot edge, m. */
+export const NEAREST_MAX_GAP_M = 10;
+/** Other edges join the pass-2 road when their gap is within this of the winner's, m. */
+export const NEAREST_JOIN_M = 2;
+
+export interface EdgeEnds {
+  a: LngLat;
+  b: LngLat;
+}
+
+/** The nearest road running within 30 degrees of an edge, by gap, within the pass-2 reach; or null. */
+function nearestParallel(index: RoadIndex, e: EdgeEnds, only?: RoadFeature): RoadMatch | null {
+  const { mid, dir } = edgeFrame(index, e.a, e.b);
+  let best: RoadMatch | null = null;
+  for (const r of index.roads) {
+    if (only && r.road !== only) continue;
+    const m = nearestOn(r, mid, dir, NEAREST_MAX_GAP_M + reachWidth(r.road) / 2);
+    if (m && m.angle <= AUTO_ANGLE_DEG && m.gap <= NEAREST_MAX_GAP_M && better(m, best)) best = m;
+  }
+  return best;
+}
+
+/**
+ * Pass 2 of the auto rule, used only when pass 1 found no road edge on the whole plot. For each
+ * candidate edge, its nearest road within 30 degrees; the edge with the smallest gap (at most 10 m)
+ * becomes a road edge on that road, and any other candidate edge on the same road with a gap within 2 m
+ * of the winner's (and at most 10 m) joins it, so a curved frontage traced as several edges stays whole.
+ * No other road is added. Returns the matches by edge index.
+ */
+export function nearestFrontage(index: RoadIndex, edges: readonly EdgeEnds[], candidate: (i: number) => boolean): Map<number, RoadMatch> {
+  const out = new Map<number, RoadMatch>();
+  let win = -1;
+  let winMatch: RoadMatch | null = null;
+  edges.forEach((e, i) => {
+    if (!candidate(i)) return;
+    const m = nearestParallel(index, e);
+    if (m && (!winMatch || m.gap < winMatch.gap || (m.gap === winMatch.gap && better(m, winMatch)))) {
+      win = i;
+      winMatch = m;
+    }
+  });
+  const w = winMatch as RoadMatch | null;
+  if (!w) return out;
+  out.set(win, w);
+  edges.forEach((e, i) => {
+    if (i === win || !candidate(i)) return;
+    const m = nearestParallel(index, e, w.road);
+    if (m && m.gap <= w.gap + NEAREST_JOIN_M) out.set(i, m);
+  });
+  return out;
+}
+
 /**
  * The road an edge the user has called a road most likely faces: the nearest centreline within
  * `maxDistance` metres, preferring ones that run within 30 degrees of the edge.

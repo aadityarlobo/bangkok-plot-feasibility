@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { SiteBundle } from '../data/load';
-import { buildingsOnPlot } from '../scene/ghosts';
+import { buildingsOnPlot, crossingBuildings } from '../scene/ghosts';
 import { useCaseStore } from '../state/store';
 import { siteNotes, type SiteNote } from './siteNotes';
 
@@ -15,6 +15,7 @@ export function useSiteNotes(bundle: SiteBundle | null): SiteNote[] {
   return useMemo(() => {
     if (!bundle || settled.length < 3) return [];
     const ring = settled.map((c) => c.at);
-    return siteNotes({ plot: ring, buildingCount: buildingsOnPlot(bundle.site, ring).length, roadAreas: bundle.roadAreas, roads: bundle.site.roads });
+    const cleared = buildingsOnPlot(bundle.site, ring);
+    return siteNotes({ plot: ring, buildingCount: cleared.length, crossing: crossingBuildings(bundle.site, ring, cleared), roadAreas: bundle.roadAreas, roads: bundle.site.roads });
   }, [bundle, settled]);
 }

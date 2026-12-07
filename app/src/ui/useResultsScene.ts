@@ -7,8 +7,9 @@ import { useEffect } from 'react';
 import type { MapController } from '../scene/MapController';
 import { readPalette } from '../scene/colours';
 import { ringCircle } from '../scene/geometry';
-import { compareEdges, envelopeEdges, failures, familyLabels, plateEdges, roadLabels, slopePlane } from '../scene/resultOverlay';
-import { attributionFor, designSolids, envelopeSolids, focusGroundSolids, focusVolumeSolids, RESULT_LAYERS, type ResultLayer } from '../scene/resultSolids';
+import { compareEdges, designOutline, envelopeEdges, failures, familyLabels, planOutlines, plateEdges, roadLabels, slopePlane } from '../scene/resultOverlay';
+import { attributionFor, designPlanSolids, designSolids, envelopeSolids, focusGroundSolids, focusVolumeSolids, PLATE_INSET, planSolids, RESULT_LAYERS, type ResultLayer } from '../scene/resultSolids';
+import { resolveEdges } from '../data/resolve';
 import type { Solid } from '../scene/solidLayers';
 import { shownDesign, useResultsStore } from '../state/results';
 import { useCaseStore } from '../state/store';
@@ -45,39 +46,69 @@ export function useResultsScene(controller: MapController | null): void {
       const attr = r ? attributionFor(r.attributionByTrack, r.attribution, track) : null;
       const fail = once('fail', [design, track], () => failures(design, track));
       const floorHeight = r ? r.input.floorHeight : 3;
+      // The 2D view draws plan shapes: the ground plate filled, every floor and slice step as an outline.
+      const cs = useCaseStore.getState();
+      const plan = cs.dimension === '2d';
 
       const solids: Record<ResultLayer, readonly Solid[]> = {
         'focus-ground': once('focus-ground', [family, attr, design], () => focusGroundSolids(family, attr, design)),
-        design: once('design', [design, showDesign, fail], () => (showDesign ? designSolids(design, fail.levels) : [])),
-        envelope: once('envelope', [track, showSpace, focus], () => (showSpace && !focus ? envelopeSolids(track) : [])),
-        'focus-volume': once('focus-volume', [family, attr, track], () => focusVolumeSolids(family, attr, track, floorHeight)),
+        design: once('design', [design, showDesign, fail, plan], () => (!showDesign ? [] : plan ? designPlanSolids(design, fail.levels) : designSolids(design, fail.levels))),
+        envelope: once('envelope', [track, showSpace, focus, plan], () => (showSpace && !focus && !plan ? envelopeSolids(track) : [])),
+        'focus-volume': once('focus-volume', [family, attr, track, plan], () => {
+          const v = focusVolumeSolids(family, attr, track, floorHeight);
+          return plan ? planSolids(v) : v;
+        }),
       };
       const opacity: Record<ResultLayer, number> = {
         'focus-ground': 1,
         design: focus ? FADED.design : 1,
-        envelope: s.mapShow === 'space' ? 0.2 : 0.1,
+        // With both shown, the allowed space's fill stays faint, so it does not wash out the design's tint.
+        envelope: s.mapShow === 'space' ? 0.2 : 0.06,
         'focus-volume': 0.42,
       };
       const batch: Record<string, { solids: readonly Solid[]; opacity: number }> = {};
       for (const id of RESULT_LAYERS) batch[id] = { solids: solids[id], opacity: opacity[id] };
       controller.setSolidsBatch(batch);
 
-      controller.setOverlay('envelope', showSpace ? { lines: [{ segments: once('env-lines', [track], () => envelopeEdges(track)), colour: c['--envelope-edge'], alpha: focus ? FADED.lines : 0.75 }] } : null);
-      controller.setOverlay('design', showDesign ? { lines: [{ segments: once('design-lines', [design], () => plateEdges(design)), colour: c['--floor-edge'], alpha: focus ? FADED.lines : 0.9 }] } : null);
+      const envLines = once('env-lines', [track, plan], () => (plan ? (track?.allowed ? planOutlines(track.slices) : []) : envelopeEdges(track)));
+      controller.setOverlay('envelope', showSpace ? { lines: [{ segments: envLines, colour: c['--envelope-edge'], alpha: focus ? FADED.lines : 0.75 }] } : null);
+      const floorLines = once('design-lines', [design, plan], () => (plan ? (design?.available ? planOutlines(design.floors.slice(1), PLATE_INSET) : []) : plateEdges(design)));
+      const outline = once('design-outline', [design, plan], () => (plan ? (design?.available ? planOutlines(design.floors.slice(0, 1), PLATE_INSET) : []) : designOutline(design)));
+      controller.setOverlay(
+        'design',
+        showDesign
+          ? {
+              lines: [
+                { segments: floorLines, colour: c['--floor-edge'], alpha: focus ? FADED.lines : 0.9 },
+                { segments: outline, colour: c['--design-edge'], alpha: focus ? FADED.lines : 1 },
+              ],
+            }
+          : null,
+      );
       const other = r && s.compare && !focus ? (r.designs.find((d) => d.id === s.compare) ?? null) : null;
-      controller.setOverlay('compare', other ? { lines: [{ segments: once('compare-lines', [other], () => compareEdges(other)), colour: c['--compare-edge'], alpha: 0.9 }], labels: [] } : null);
+      const compareLines = once('compare-lines', [other, plan], () => (plan ? (other?.available ? planOutlines(other.floors) : []) : compareEdges(other)));
+      controller.setOverlay('compare', other ? { lines: [{ segments: compareLines, colour: c['--compare-edge'], alpha: 0.9 }], labels: [] } : null);
       controller.setOverlay('fail', fail.label && !focus ? { labels: [fail.label] } : null);
 
       if (r && family) {
         const labels = familyLabels(family, r, design, track, attr);
-        const plane = family === 'height' ? once('slope', [r, design], () => slopePlane(r, design)) : null;
+        // The slope is a plane rising in 3D; the 2D plan keeps its labels only.
+        const plane = family === 'height' && !plan ? once('slope', [r, design], () => slopePlane(r, design)) : null;
         controller.setOverlay('family', {
           labels: plane ? [...labels, plane.label] : labels,
           triangles: plane ? [{ triangles: plane.triangles, colour: c['--rule-height'], alpha: 0.22 }] : [],
           lines: plane ? [{ segments: plane.edges, colour: c['--rule-height'], alpha: 0.95 }] : [],
         });
       } else controller.setOverlay('family', null);
-      controller.setOverlay('roads', r ? { labels: once('road-labels', [r], () => roadLabels(r)) } : null);
+      // A road the auto rule took as the nearest one says so on the map, as in the edge list.
+      const nearest = new Map<string, number>();
+      if (r && cs.site) {
+        for (const d of resolveEdges(cs.inputs, cs.site)) {
+          if (d.roadKey && d.nearestGap != null) nearest.set(d.roadKey, Math.min(d.nearestGap, nearest.get(d.roadKey) ?? Infinity));
+        }
+      }
+      const nearKey = [...nearest].map(([k, g]) => `${k}:${Math.round(g)}`).join(',');
+      controller.setOverlay('roads', r ? { labels: once('road-labels', [r, nearKey], () => roadLabels(r, nearest)) } : null);
 
       controller.setContextOpacity(focus ? FADED.context : 1);
       // Keep map names off the result: a circle round the plot, wider for a taller building.
@@ -98,6 +129,7 @@ export function useResultsScene(controller: MapController | null): void {
         memo.clear();
         draw();
       });
+      else if (s.dimension !== prev.dimension) draw();
     });
     return () => {
       off();

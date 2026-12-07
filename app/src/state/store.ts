@@ -248,7 +248,9 @@ export const useCaseStore = create<CaseState>()((set, get) => {
     setRoadWidth: (roadKey, width) => {
       record(`width:${roadKey}`);
       const roadWidths = { ...get().inputs.roadWidths };
-      if (width === null) delete roadWidths[roadKey];
+      // Back at the register's own value (say after stepping up and down again): use the register.
+      const register = details().find((d) => d.roadKey === roadKey)?.registerWidth ?? null;
+      if (width === null || (register !== null && Math.abs(width - register) < 1e-9)) delete roadWidths[roadKey];
       else roadWidths[roadKey] = width;
       patchInputs({ roadWidths });
     },

@@ -1,5 +1,6 @@
 // A plan of the plot drawn from the result: outline, road edges with the road and width used, the setback
-// strips, the selected design's ground plate, a north arrow and a scale bar. Turned so the main road runs
+// strips, the selected design's ground plate (in the design tint, as on the map), the ground left open
+// inside the setbacks, a north arrow and a scale bar. Turned so the main road runs
 // along the bottom. Colours come from classes in summary.css, so print can fix them to ink.
 
 import type { Design, EngineResult } from '../engine';
@@ -46,6 +47,12 @@ export function PlanDrawing({ result, design, width = 332, height = 280 }: Props
         <text x="16" y="0" className="dw-label is-key">Setbacks</text>
         <rect className="dw-plate" x="84" width="12" height="9" y="-8" />
         <text x="100" y="0" className="dw-label is-key">Ground floor</text>
+        {g.plate ? (
+          <>
+            <rect className="dw-open" x="178" width="12" height="9" y="-8" />
+            <text x="194" y="0" className="dw-label is-key">Left open</text>
+          </>
+        ) : null}
       </g>
     </svg>
   );

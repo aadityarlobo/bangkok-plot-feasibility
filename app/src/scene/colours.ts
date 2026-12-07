@@ -27,6 +27,8 @@ export const COLOUR_TOKENS = [
   '--floor-edge',
   '--ghost-outline',
   '--compare-edge',
+  '--design-edge',
+  '--crossing-outline',
   '--planted',
   '--fire-lane',
   '--map-label',

@@ -5,7 +5,7 @@ import type { CaseInputs, EdgeInput, EngineInput, ResolvedEdge, RoadFeature, Sit
 import { bboxCentre, distance, makeProjection } from './geo';
 import { shownRoadName } from './placeNames';
 import { plannedRoadFor } from './plannedRoads';
-import { autoMatch, nearestRoad, prepareRoads, type RoadIndex } from './roadMatch';
+import { autoMatch, nearestFrontage, nearestRoad, prepareRoads, type RoadIndex, type RoadMatch } from './roadMatch';
 
 export interface EdgeDetail extends ResolvedEdge {
   /** Id of the corner the edge starts at; the key of its settings. */
@@ -25,6 +25,12 @@ export interface EdgeDetail extends ResolvedEdge {
   /** Plan project code of the widening, e.g. ข๓๘. */
   planCode: string | null;
   plannedSource: 'plan' | 'user' | null;
+  /**
+   * Set when the auto rule's second pass took this road as the nearest one (no edge met a road on the
+   * first pass): metres from the plot edge to the road's edge. Null for a first-pass match or a road set
+   * by hand.
+   */
+  nearestGap?: number | null;
 }
 
 interface SiteIndex {
@@ -56,14 +62,22 @@ export function resolveEdges(inputs: CaseInputs, site: SiteData): EdgeDetail[] {
   if (plot.length < 3) return [];
   const idx = siteIndex(site);
   const proj = makeProjection(bboxCentre(plot.map((c) => c.at)));
+  const ends = plot.map((corner, i) => ({ a: corner.at, b: plot[(i + 1) % plot.length].at }));
+  const kinds = plot.map((corner) => {
+    const input = inputs.edges[corner.id] ?? UNTOUCHED;
+    return input.touched ? input.kind : 'auto';
+  });
+  // Pass 1, the auto rule, for every untouched edge.
+  const pass1 = ends.map((e, i) => (kinds[i] === 'auto' ? autoMatch(idx.roads, e.a, e.b) : null));
+  // Pass 2, only when no edge is a road by pass 1 or by hand: the nearest road within 10 m.
+  const anyRoad = kinds.some((k, i) => k === 'road' || pass1[i] !== null);
+  const pass2 = anyRoad ? new Map<number, RoadMatch>() : nearestFrontage(idx.roads, ends, (i) => kinds[i] === 'auto');
   const details = plot.map((corner, i): EdgeDetail => {
-    const next = plot[(i + 1) % plot.length];
-    const a = corner.at;
-    const b = next.at;
+    const { a, b } = ends[i];
     const length = distance(proj.toXY(a), proj.toXY(b));
     const input = inputs.edges[corner.id] ?? UNTOUCHED;
-    const base = { cornerId: corner.id, length, road: null, registerWidth: null, edgesOnRoad: 0, plannedWidth: null, planWidth: null, planCode: null, plannedSource: null };
-    const kind = input.touched ? input.kind : 'auto';
+    const base = { cornerId: corner.id, length, road: null, registerWidth: null, edgesOnRoad: 0, plannedWidth: null, planWidth: null, planCode: null, plannedSource: null, nearestGap: null };
+    const kind = kinds[i];
     if (kind === 'neighbour') {
       return { ...base, kind: 'neighbour', auto: false, roadKey: null, roadName: null, width: null, widthSource: null };
     }
@@ -73,13 +87,16 @@ export function resolveEdges(inputs: CaseInputs, site: SiteData): EdgeDetail[] {
     }
     let road: RoadFeature | null;
     let roadKey: string;
+    let nearestGap: number | null = null;
     if (kind === 'auto') {
-      const m = autoMatch(idx.roads, a, b);
+      const near = pass2.get(i);
+      const m = pass1[i] ?? near;
       if (!m) {
         return { ...base, kind: 'neighbour', auto: true, roadKey: null, roadName: null, width: null, widthSource: null };
       }
       road = m.road;
       roadKey = m.road.id;
+      if (!pass1[i] && near) nearestGap = Math.max(0, near.gap);
     } else if (input.roadKey) {
       roadKey = input.roadKey;
       road = idx.byId.get(input.roadKey) ?? null;
@@ -99,6 +116,7 @@ export function resolveEdges(inputs: CaseInputs, site: SiteData): EdgeDetail[] {
       ...base,
       kind: 'road',
       auto: kind === 'auto',
+      nearestGap,
       road,
       roadKey,
       // The engine writes this name into its sentences, so it gets the English name where one is known.

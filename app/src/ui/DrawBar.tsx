@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useCaseStore } from '../state/store';
 import { useViewStore } from '../state/view';
+import { useResultsStore } from '../state/results';
 import { drawState } from '../state/drawCheck';
 
 export function DrawBar() {
@@ -11,6 +12,9 @@ export function DrawBar() {
   const draft = useCaseStore((s) => s.draft);
   const zone = useCaseStore((s) => s.site?.zone ?? null);
   const zoom = useViewStore((s) => s.zoom);
+  const orbitUsed = useViewStore((s) => s.orbitUsed);
+  const dimension = useCaseStore((s) => s.dimension);
+  const hasResult = useResultsStore((s) => s.result?.tracks != null);
   const id = useId();
   const [tip, setTip] = useState(false);
   const was = useRef(drawing);
@@ -24,9 +28,17 @@ export function DrawBar() {
     return () => window.clearTimeout(t);
   }, [drawing]);
   if (!drawing) {
-    return tip ? (
+    if (tip) {
+      return (
+        <div className="draw-bar glass is-tip" role="status">
+          <p className="draw-text">Drag a corner to move it; tap an edge's middle dot to add one.</p>
+        </div>
+      );
+    }
+    // Once a result is shown in 3D, until the first drag that turns the view (this session only).
+    return hasResult && dimension === '3d' && !orbitUsed ? (
       <div className="draw-bar glass is-tip" role="status">
-        <p className="draw-text">Drag a corner to move it; tap an edge's middle dot to add one.</p>
+        <p className="draw-text">{window.matchMedia('(pointer: coarse)').matches ? 'Drag to turn the view. Use two fingers to move the map.' : 'Drag to turn the view. Right-drag to move the map.'}</p>
       </div>
     ) : null;
   }

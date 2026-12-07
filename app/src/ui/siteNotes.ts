@@ -2,6 +2,7 @@
 // existing buildings, overlaps a road surface, or lies near Sukhumvit Road. Notes, not errors.
 
 import type { LngLat, RoadFeature } from '../types';
+import { fmtInt } from '../engine/round';
 import { bboxCentre, makeProjection, pointInRing, pointSegmentDistance, segmentsCross, type XY } from '../data/geo';
 
 /** Sukhumvit Road's name in the road register (the main road, not a soi). */
@@ -10,7 +11,7 @@ export const SUKHUMVIT_NAME = 'ถนนสุขุมวิท';
 export const SUKHUMVIT_NOTE_DISTANCE_M = 50;
 
 export interface SiteNote {
-  code: 'buildings' | 'road-surface' | 'sukhumvit';
+  code: 'buildings' | 'crossing' | 'road-surface' | 'sukhumvit';
   message: string;
 }
 
@@ -77,12 +78,14 @@ export interface SiteNoteInput {
   plot: readonly LngLat[];
   /** Existing buildings on the plot (already ghosted on the map). */
   buildingCount: number;
+  /** Kept buildings that cross the plot outline, with the area inside it, sq m (scene/ghosts.ts). */
+  crossing?: readonly { overlap: number }[];
   /** Road surface polygons, outer ring first. */
   roadAreas: readonly (readonly LngLat[][])[];
   roads: readonly RoadFeature[];
 }
 
-export function siteNotes({ plot, buildingCount, roadAreas, roads }: SiteNoteInput): SiteNote[] {
+export function siteNotes({ plot, buildingCount, crossing = [], roadAreas, roads }: SiteNoteInput): SiteNote[] {
   if (plot.length < 3) return [];
   const proj = makeProjection(bboxCentre(plot));
   const ring = plot.map(proj.toXY);
@@ -92,6 +95,17 @@ export function siteNotes({ plot, buildingCount, roadAreas, roads }: SiteNoteInp
     notes.push({
       code: 'buildings',
       message: `Assumes the ${buildingCount === 1 ? 'existing building is' : `${buildingCount} existing buildings are`} cleared.`,
+    });
+  }
+  if (crossing.length) {
+    const n = crossing.length;
+    const largest = fmtInt(Math.max(...crossing.map((c) => c.overlap)));
+    notes.push({
+      code: 'crossing',
+      message:
+        n === 1
+          ? `1 neighbouring building crosses the plot outline and is kept. Check the outline. ${largest} sq m of it is inside the plot.`
+          : `${n} neighbouring buildings cross the plot outline and are kept. Check the outline. The largest overlap is ${largest} sq m.`,
     });
   }
   const onRoad = roadAreas.some((poly) => {

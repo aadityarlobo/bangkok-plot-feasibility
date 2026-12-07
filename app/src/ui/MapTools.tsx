@@ -1,10 +1,11 @@
-// Camera controls over the map: zoom, north, reset view, and the 2D or 3D view. On a phone the theme
+// Camera controls over the map: zoom, turn left and right, north, reset view, and the 2D or 3D view. On a phone the theme
 // switch lives here too, since the sheet has no title bar.
 
 import type { MapController } from '../scene/MapController';
 import { useCaseStore } from '../state/store';
 import type { Theme } from '../state/theme';
-import { CompassIcon, FrameIcon, MinusIcon, MoonIcon, PlusIcon, SunIcon } from './icons';
+import { TURN_STEP } from '../scene/MapController';
+import { CompassIcon, FrameIcon, MinusIcon, MoonIcon, PlusIcon, SunIcon, TurnLeftIcon, TurnRightIcon } from './icons';
 
 export function MapTools({ controller, theme }: { controller: MapController | null; theme: Theme | null }) {
   const dimension = useCaseStore((s) => s.dimension);
@@ -17,6 +18,12 @@ export function MapTools({ controller, theme }: { controller: MapController | nu
       </button>
       <button type="button" className="icon-button" onClick={() => controller?.zoomBy(-1)} aria-label="Zoom out" title="Zoom out">
         <MinusIcon />
+      </button>
+      <button type="button" className="icon-button" onClick={() => controller?.turnBy(-TURN_STEP)} aria-label="Turn left" title="Turn left">
+        <TurnLeftIcon />
+      </button>
+      <button type="button" className="icon-button" onClick={() => controller?.turnBy(TURN_STEP)} aria-label="Turn right" title="Turn right">
+        <TurnRightIcon />
       </button>
       <button type="button" className="icon-button" onClick={() => controller?.resetNorth()} aria-label="Face north" title="Face north">
         <CompassIcon />

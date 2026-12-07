@@ -195,13 +195,23 @@ export function inputsFromLink(link: DecodedLink, site: SiteData): CaseInputs {
     edges[plot[i].id] = edge;
   });
   const draft: CaseInputs = { ...DEFAULT_INPUTS, ...link.settings, plot, edges, roadWidths: {}, plannedWidths: {} };
-  const now = resolveEdges(draft, site);
-  link.edges.forEach((e, i) => {
-    const d = now[i];
-    if (!e.touched && d && (d.kind !== e.kind || d.roadKey !== keyOf(e))) {
-      edges[plot[i].id] = { kind: e.kind, touched: true, roadKey: e.kind === 'road' ? keyOf(e) : null };
-    }
-  });
+  // Fixing one edge can change how the others auto-detect (the nearest-road pass looks at the whole
+  // plot), so repeat until every untouched edge resolves as the link says. Each round only fixes edges,
+  // so this ends within one round per edge.
+  let now = resolveEdges(draft, site);
+  for (let round = 0; round <= link.edges.length; round++) {
+    let changed = false;
+    link.edges.forEach((e, i) => {
+      const d = now[i];
+      const id = plot[i].id;
+      if (!e.touched && !edges[id]?.touched && d && (d.kind !== e.kind || d.roadKey !== keyOf(e))) {
+        edges[id] = { kind: e.kind, touched: true, roadKey: e.kind === 'road' ? keyOf(e) : null };
+        changed = true;
+      }
+    });
+    if (!changed) break;
+    now = resolveEdges({ ...draft, edges: { ...edges } }, site);
+  }
   const roadWidths: Record<string, number> = {};
   link.edges.forEach((e, i) => {
     const key = keyOf(e);

@@ -11,7 +11,7 @@ import type { SiteBundle } from '../data/load';
 import type { Dimension } from '../state/store';
 import type { Theme } from '../state/theme';
 import { readPalette } from './colours';
-import { addBuildingLayers, addGroundLayers, addLabelLayers, LAYER, setGhosts } from './contextLayers';
+import { addBuildingLayers, addGroundLayers, addLabelLayers, LAYER, setFlatBuildings, setGhosts } from './contextLayers';
 import { bearingFromRoad, linesOutsideCircle } from './geometry';
 import { makeProjection } from '../data/geo';
 import { roadLabelData, siteGeoJson } from './geojson';
@@ -33,6 +33,17 @@ const HIDDEN_SOURCE_LAYERS = new Set(['building', 'transportation_name']);
 const BASEMAP_LABEL_MAXZOOM = 15.5;
 
 export const PITCH_3D = 55;
+/** Tilt range for orbiting the plot, degrees. */
+export const ORBIT_PITCH = { min: 20, max: 70 } as const;
+/** Degrees of turn per pixel dragged across, and of tilt per pixel dragged up or down. */
+const TURN_PER_PX = 0.4;
+const TILT_PER_PX = 0.25;
+/** A drag shorter than this, in pixels, is still a click. */
+const CLICK_TOLERANCE = 3;
+/** One press of the Turn buttons, and of the left and right keys; one press of the up and down keys. */
+export const TURN_STEP = 45;
+const KEY_TURN = 15;
+const KEY_TILT = 10;
 const BEARING = -18;
 
 export interface Padding {
@@ -51,6 +62,17 @@ export class MapController {
   private bundle: SiteBundle | null = null;
   private plot: PlotView = EMPTY_PLOT;
   private ghosts: number[] = [];
+  private crossing: number[] = [];
+  /** True from Draw plot or Redraw until Finish or Cancel: camera straight down, flat buildings. */
+  private drawMode = false;
+  /** Camera tilt and turn from before drawing, put back on Cancel. */
+  private beforeDraw: { pitch: number; bearing: number } | null = null;
+  /** Centre of the plot: what a plain drag turns the view around, in 3D once a plot exists. */
+  private orbitTarget: LngLat | null = null;
+  private orbitDrag: { x: number; y: number; startX: number; startY: number; mode: 'orbit' | 'pan'; moved: boolean; touch: boolean } | null = null;
+  private readonly orbitOff: (() => void)[] = [];
+  /** Called once per drag that turns the view (for the first-use hint). */
+  onOrbit: (() => void) | null = null;
   private readonly solids = new Map<string, SolidSet>();
   private padding: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
   private installed = false;
@@ -82,9 +104,11 @@ export class MapController {
       if (!this.map.hasImage(id)) this.map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
     this.loadStyle();
+    this.installOrbit();
   }
 
   destroy(): void {
+    for (const off of this.orbitOff) off();
     this.overlay.destroy();
     this.map.remove();
   }
@@ -134,10 +158,188 @@ export class MapController {
     if (this.installed) updatePlot(this.map, view);
   }
 
-  /** Building ids drawn as ghosts (existing buildings on the plot). */
-  setGhosts(ids: number[]): void {
+  /** Building ids drawn as ghosts (existing buildings on the plot), and kept ones crossing its outline. */
+  setGhosts(ids: number[], crossing: number[] = []): void {
     this.ghosts = ids;
-    if (this.contextAdded) setGhosts(this.map, ids);
+    this.crossing = crossing;
+    if (this.contextAdded) setGhosts(this.map, ids, crossing);
+  }
+
+  /** The point a plain drag turns the view around (the plot's centre), or null with no plot. */
+  setOrbitTarget(at: LngLat | null): void {
+    this.orbitTarget = at;
+  }
+
+  /** True when a plain drag orbits the plot: a plot exists, the view is 3D and no plot is being drawn. */
+  get orbiting(): boolean {
+    return this.orbitTarget !== null && this.dimension === '3d' && !this.drawMode;
+  }
+
+  /** Turns the view by `deg` around the plot (or the view centre), easing unless motion is reduced. */
+  turnBy(deg: number): void {
+    const around = this.orbitTarget ?? undefined;
+    this.map.easeTo({ bearing: this.map.getBearing() + deg, around: around ? { lng: around[0], lat: around[1] } : undefined, duration: reducedMotion() ? 0 : 350 });
+  }
+
+  /** Tilts the view by `deg` within the orbit range. */
+  tiltBy(deg: number): void {
+    const pitch = Math.min(ORBIT_PITCH.max, Math.max(ORBIT_PITCH.min, this.map.getPitch() + deg));
+    this.map.easeTo({ pitch, duration: reducedMotion() ? 0 : 200 });
+  }
+
+  /** Turns and tilts at once, keeping the plot's centre on the same spot of the screen. */
+  private orbitBy(dBearing: number, dPitch: number): void {
+    const t = this.orbitTarget;
+    const before = t ? this.map.project(t) : null;
+    const pitch = Math.min(ORBIT_PITCH.max, Math.max(ORBIT_PITCH.min, this.map.getPitch() + dPitch));
+    this.map.jumpTo({ bearing: this.map.getBearing() + dBearing, pitch });
+    if (t && before) {
+      const after = this.map.project(t);
+      this.map.panBy([after.x - before.x, after.y - before.y], { duration: 0 });
+    }
+  }
+
+  /**
+   * In 3D with a plot: a plain drag (one finger on touch) orbits the plot; right-drag and Shift-drag pan.
+   * Two fingers stay with the map: pan, pinch and twist. The plot's corner and edge handles sit outside
+   * the canvas and stop their own events, so dragging them never orbits.
+   */
+  private installOrbit(): void {
+    const canvas = this.map.getCanvas();
+    const container = this.map.getCanvasContainer();
+    const move = (x: number, y: number) => {
+      const d = this.orbitDrag;
+      if (!d) return;
+      if (!d.moved && Math.hypot(x - d.startX, y - d.startY) < CLICK_TOLERANCE) return;
+      const dx = x - d.x;
+      const dy = y - d.y;
+      d.x = x;
+      d.y = y;
+      if (!d.moved && d.mode === 'orbit') this.onOrbit?.();
+      d.moved = true;
+      if (d.mode === 'orbit') this.orbitBy(dx * TURN_PER_PX, -dy * TILT_PER_PX);
+      else this.map.panBy([-dx, -dy], { duration: 0 });
+    };
+    const onMouseMove = (e: MouseEvent) => move(e.clientX, e.clientY);
+    const swallowClick = (e: MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    const onMouseUp = () => {
+      const d = this.orbitDrag;
+      this.orbitDrag = null;
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      // The map never saw the press, so it would call any release a click: after a drag, drop that click.
+      if (d?.moved) {
+        canvas.addEventListener('click', swallowClick, { capture: true, once: true });
+        window.setTimeout(() => canvas.removeEventListener('click', swallowClick, { capture: true }), 0);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (!this.orbiting) return;
+      const pan = e.button === 2 || (e.button === 0 && e.shiftKey);
+      if (e.button !== 0 && !pan) return;
+      e.stopPropagation();
+      e.preventDefault();
+      this.map.stop();
+      this.orbitDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, mode: pan ? 'pan' : 'orbit', moved: false, touch: false };
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+      // Focus the map, so the arrow keys turn it next.
+      container.focus({ preventScroll: true });
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (this.orbiting) e.preventDefault();
+    };
+    const onTouchStart = (e: TouchEvent) => {
+      if (!this.orbiting) return;
+      if (e.touches.length !== 1) {
+        // A second finger: the map takes over (pan, pinch, twist).
+        this.orbitDrag = null;
+        return;
+      }
+      e.stopPropagation();
+      const t = e.touches[0];
+      this.map.stop();
+      this.orbitDrag = { x: t.clientX, y: t.clientY, startX: t.clientX, startY: t.clientY, mode: 'orbit', moved: false, touch: true };
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const d = this.orbitDrag;
+      if (!d || !d.touch || e.touches.length !== 1) return;
+      e.stopPropagation();
+      e.preventDefault();
+      move(e.touches[0].clientX, e.touches[0].clientY);
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (this.orbitDrag?.touch && e.touches.length === 0) {
+        if (this.orbitDrag.moved) e.stopPropagation();
+        this.orbitDrag = null;
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!this.orbiting || e.altKey || e.ctrlKey || e.metaKey) return;
+      const turn = e.key === 'ArrowLeft' ? -KEY_TURN : e.key === 'ArrowRight' ? KEY_TURN : 0;
+      const tilt = e.key === 'ArrowUp' ? KEY_TILT : e.key === 'ArrowDown' ? -KEY_TILT : 0;
+      if (!turn && !tilt) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (turn) this.turnBy(turn);
+      else this.tiltBy(tilt);
+    };
+    canvas.addEventListener('mousedown', onMouseDown);
+    canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd);
+    canvas.addEventListener('touchcancel', onTouchEnd);
+    container.addEventListener('keydown', onKey, { capture: true });
+    this.orbitOff.push(() => {
+      canvas.removeEventListener('mousedown', onMouseDown);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
+      container.removeEventListener('keydown', onKey, { capture: true });
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    });
+  }
+
+  /** Buildings lie flat while drawing a plot and in the 2D view, so footprints line up with the outline. */
+  private get flat(): boolean {
+    return this.drawMode || this.dimension === '2d';
+  }
+
+  private applyFlat(): void {
+    if (this.contextAdded) setFlatBuildings(this.map, this.flat);
+  }
+
+  /**
+   * Drawing a plot: the camera looks straight down and the buildings lie flat, so a click lands where the
+   * eye expects. `streetAt` also flies in to street level. On leaving, `restore` puts back the tilt and turn
+   * from before (Cancel); a finished plot is framed by fitTo instead.
+   */
+  setDrawMode(on: boolean, opts: { streetAt?: LngLat; zoom?: number; restore?: boolean } = {}): void {
+    if (on === this.drawMode) return;
+    this.drawMode = on;
+    const duration = reducedMotion() ? 0 : 500;
+    if (on) {
+      this.beforeDraw = { pitch: this.map.getPitch(), bearing: this.map.getBearing() };
+      this.map.touchPitch.disable();
+      this.map.easeTo({ pitch: 0, ...(opts.streetAt ? { center: opts.streetAt, zoom: opts.zoom } : {}), duration: reducedMotion() ? 0 : 700 });
+      this.map.once('moveend', () => {
+        if (this.drawMode) this.map.setMaxPitch(0);
+      });
+    } else {
+      this.map.setMaxPitch(this.dimension === '2d' ? 0 : 70);
+      if (this.dimension === '3d') this.map.touchPitch.enable();
+      const back = this.beforeDraw;
+      this.beforeDraw = null;
+      if (opts.restore && back) this.map.easeTo({ pitch: this.dimension === '2d' ? 0 : back.pitch, bearing: back.bearing, duration });
+    }
+    this.applyFlat();
   }
 
   /** Draws extruded solids under one layer id, replacing what that id drew before. */
@@ -186,7 +388,9 @@ export class MapController {
   setDimension(d: Dimension): void {
     if (d === this.dimension) return;
     this.dimension = d;
+    this.applyFlat();
     const duration = reducedMotion() ? 0 : 500;
+    if (this.drawMode) return;
     if (d === '2d') {
       this.map.easeTo({ pitch: 0, duration });
       this.map.once('moveend', () => {
@@ -217,7 +421,7 @@ export class MapController {
     this.map.fitBounds(bounds, {
       padding: { top, bottom, left, right },
       maxZoom: this.dimension === '3d' ? 18 : 18.6,
-      pitch: this.dimension === '3d' ? PITCH_3D : 0,
+      pitch: this.dimension === '3d' && !this.drawMode ? PITCH_3D : 0,
       bearing,
       duration: instant || reducedMotion() ? 0 : 900,
     });
@@ -228,11 +432,6 @@ export class MapController {
     const target = this.plot.ring.length ? this.plot.ring : (this.bundle?.site.zone.polygons.flatMap((p) => p[0]) ?? []);
     const roads = this.plot.edges.flatMap((e, i) => (e.kind === 'road' ? [i] : []));
     this.fitTo(target, (this.plot.ring.length ? bearingFromRoad(this.plot.ring, roads) : null) ?? BEARING, instant);
-  }
-
-  /** Flies to street level over a point, keeping the pitch and bearing. */
-  flyToStreet(at: LngLat, zoom: number): void {
-    this.map.easeTo({ center: at, zoom, duration: reducedMotion() ? 0 : 700 });
   }
 
   zoomBy(delta: number): void {
@@ -276,7 +475,8 @@ export class MapController {
     addBuildingLayers(this.map, geo, c, PLOT_LAYER.casing);
     addLabelLayers(this.map, geo, c);
     this.contextAdded = true;
-    setGhosts(this.map, this.ghosts);
+    setGhosts(this.map, this.ghosts, this.crossing);
+    setFlatBuildings(this.map, this.flat);
     if (this.contextOpacity !== 1) this.map.setPaintProperty(LAYER.buildings, 'fill-extrusion-opacity', this.contextOpacity);
     this.applyClearance();
   }

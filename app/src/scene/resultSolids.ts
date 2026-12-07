@@ -47,6 +47,22 @@ export function designSolids(design: Design | null, failing: ReadonlySet<number>
   });
 }
 
+/** Thickness of a plan shape in the 2D view, m: flat on the ground, so nothing leans with perspective. */
+export const PLAN_SLAB = 0.3;
+
+/** For the 2D view: the same solids laid flat on the ground as plan shapes. */
+export function planSolids(solids: readonly Solid[]): Solid[] {
+  return solids.map((s) => ({ ...s, base: 0, height: Math.min(PLAN_SLAB, s.height) }));
+}
+
+/** For the 2D view: the design's ground plate, filled with the design tint (red where it fails). */
+export function designPlanSolids(design: Design | null, failing: ReadonlySet<number> = new Set()): Solid[] {
+  if (!design || !design.available || !design.floors.length) return [];
+  const ground = design.floors[0];
+  const tone = failing.has(ground.level) ? '--fail' : '--floor-a';
+  return solidsOf(insetMulti(ground.polygons, PLATE_INSET), 0, PLAN_SLAB, tone);
+}
+
 /** What the attribution track is for this design: the design's own track, else the main attribution. */
 export function attributionFor(byTrack: Record<string, Attribution> | null | undefined, fallback: Attribution | null, track: TrackResult | null): Attribution | null {
   if (!track) return null;

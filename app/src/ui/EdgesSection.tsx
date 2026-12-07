@@ -10,11 +10,10 @@ import { NumberField } from './controls/NumberField';
 import { ChevronIcon } from './icons';
 import { EDGE_PROBLEMS, WATER_PROBLEMS } from './problemCodes';
 import { ProblemNote } from './ProblemNote';
-import { roadTitle } from './roadTitle';
+import { nearestText, roadTitle } from './roadTitle';
 import { useEdgeDetails } from './useEdgeDetails';
 
 const KIND_TEXT: Record<EdgeDetail['kind'], string> = { road: 'Public road', neighbour: 'Neighbour', waterway: 'Waterway' };
-
 function EdgeRow({ d, index, selected }: { d: EdgeDetail; index: number; selected: boolean }) {
   const edge = useCaseStore((s) => s.inputs.edges[d.cornerId]);
   const s = useCaseStore.getState;
@@ -34,7 +33,7 @@ function EdgeRow({ d, index, selected }: { d: EdgeDetail; index: number; selecte
         <span className="edge-length num">{formatOneDp(d.length)} m</span>
         <span className="select">
           <select aria-label={label} value={value} onChange={(e) => s().setEdgeKind(d.cornerId, e.target.value as EdgeKind)}>
-            <option value="auto">{KIND_TEXT[d.auto ? d.kind : 'neighbour']}, auto</option>
+            <option value="auto">{KIND_TEXT[d.auto ? d.kind : 'neighbour']}, {d.nearestGap != null ? 'nearest' : 'auto'}</option>
             <option value="road">{KIND_TEXT.road}</option>
             <option value="neighbour">{KIND_TEXT.neighbour}</option>
             <option value="waterway">{KIND_TEXT.waterway}</option>
@@ -48,6 +47,7 @@ function EdgeRow({ d, index, selected }: { d: EdgeDetail; index: number; selecte
           {d.width !== null ? <span className="nowrap">, {formatOneDp(d.width)} m{d.widthSource === 'user' ? ', typed' : ''}</span> : <span className="nowrap">, width needed</span>}
         </p>
       ) : null}
+      {d.kind === 'road' && d.nearestGap != null ? <p className="edge-nearest">{nearestText(d.nearestGap)} Change it if this is wrong.</p> : null}
       {d.kind === 'waterway' ? (
         <NumberField label="Waterway width" value={d.width} min={1} max={200} step={0.5} decimals={1} unit="m" required onChange={(w) => s().setWaterWidth(d.cornerId, w)} />
       ) : null}

@@ -72,7 +72,7 @@
   --fail-tint: rgba(214, 69, 69, 0.13);
   --fail-text: #a82a2a;
 
-  /* map: neutral greys; the result is the only white thing on it */
+  /* map: neutral greys; the selected design is the only tinted solid on it */
   --map-ground: #f3f2ee;
   --road-surface: #ffffff;
   --zone-outline: #3c3c3c;
@@ -84,12 +84,16 @@
   --map-road: #d6497f;
   --map-setback: #c96a0a;
 
-  /* results on the map: the allowed space as edges over a faint neutral fill, a design as edged plates */
+  /* results on the map: the allowed space as edges over a faint neutral fill; the selected design as edged
+     plates in a pale tint of the Monday yellow, so it reads as the design and the rule colours read on it */
   --envelope: #8c8c8c;
   --envelope-edge: #4d4d4d;
-  --floor-a: #fdfdfc;
-  --floor-b: #f1f1ef;
-  --floor-edge: #3a3a3a;
+  --floor-a: #faecb8;
+  --floor-b: #f3dc8c;
+  --floor-edge: #5c4a14;
+  --design-edge: #3d2f05;
+  /* neighbouring buildings that cross the plot outline: see-through, footprint outlined */
+  --crossing-outline: #16171a;
   --compare-edge: #16171a;
   --planted: #a8cdf2;
   --fire-lane: #1d5592;
@@ -157,9 +161,11 @@
 
   --envelope: #d0d0d0;
   --envelope-edge: #c4c4c4;
-  --floor-a: #ececec;
-  --floor-b: #dcdcdc;
-  --floor-edge: #262626;
+  --floor-a: #d9c274;
+  --floor-b: #cdb35e;
+  --floor-edge: #3a2f0c;
+  --design-edge: #1c1604;
+  --crossing-outline: #f2f2f2;
   --compare-edge: #f2f2f2;
   --planted: #2c5482;
   --fire-lane: #7fb6f0;

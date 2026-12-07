@@ -14,7 +14,7 @@ import { DRAW_MIN_ZOOM, DRAW_ZOOM, useViewStore } from '../state/view';
 import { inZone } from '../state/drawCheck';
 import type { Theme } from '../state/theme';
 import { bearingFromRoad } from './geometry';
-import { buildingsOnPlot } from './ghosts';
+import { buildingsOnPlot, crossingBuildings } from './ghosts';
 import { MapController, type Padding } from './MapController';
 import { PLOT_LAYER, type PlotView } from './plotLayers';
 import { PlotHandles } from './PlotHandles';
@@ -98,8 +98,20 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       });
     };
 
+    const orbitTarget = (s: CaseState) => {
+      const ring = s.inputs.plot.map((c) => c.at);
+      ctl.setOrbitTarget(ring.length >= 3 ? bboxCentre(ring) : null);
+    };
+    ctl.onOrbit = () => {
+      if (!useViewStore.getState().orbitUsed) useViewStore.getState().setOrbitUsed();
+    };
+
     const ghosts = (s: CaseState) => {
-      if (s.site) ctl.setGhosts(buildingsOnPlot(s.site, s.inputs.plot.map((c) => c.at)));
+      orbitTarget(s);
+      if (!s.site) return;
+      const ring = s.inputs.plot.map((c) => c.at);
+      const cleared = buildingsOnPlot(s.site, ring);
+      ctl.setGhosts(cleared, crossingBuildings(s.site, ring, cleared).map((b) => b.id));
     };
 
     const unsubscribe = useCaseStore.subscribe((s, prev) => {
@@ -108,22 +120,25 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       }
       // Ghosting re-filters 10,000 buildings, so it waits for the drag to end.
       if (!s.dragging && (s.inputs.plot !== prev.inputs.plot || s.dragging !== prev.dragging || s.site !== prev.site)) ghosts(s);
-      if (s.fitRequest !== prev.fitRequest && s.inputs.plot.length >= 3) {
+      const fit = s.fitRequest !== prev.fitRequest && s.inputs.plot.length >= 3;
+      if (s.drawing !== prev.drawing) {
+        // Drawing looks straight down on flat buildings. Corners are placed at street level: drawing from a
+        // zoomed-out map first flies in. Cancel puts the camera back; Finish frames the plot below.
+        if (s.drawing) {
+          const c = map.getCenter();
+          const here: LngLat = [c.lng, c.lat];
+          const fly = map.getZoom() < DRAW_MIN_ZOOM && s.site ? (inZone(here, s.site.zone) ? here : zoneCentre(s.site.zone.polygons)) : undefined;
+          ctl.setDrawMode(true, fly ? { streetAt: fly, zoom: DRAW_ZOOM } : {});
+        } else ctl.setDrawMode(false, { restore: !fit });
+        map.getCanvas().style.cursor = s.drawing ? 'crosshair' : '';
+        if (s.drawing) map.doubleClickZoom.disable();
+        else map.doubleClickZoom.enable();
+      }
+      if (fit) {
         // Look at the plot from across its road, where nothing stands in front of the building.
         const ring = s.inputs.plot.map((c) => c.at);
         const roads = s.site ? resolveEdges(s.inputs, s.site).flatMap((d, i) => (d.kind === 'road' ? [i] : [])) : [];
         ctl.fitTo(ring, bearingFromRoad(ring, roads) ?? undefined);
-      }
-      if (s.drawing !== prev.drawing) {
-        // Corners are placed at street level: drawing from a zoomed-out map first flies in.
-        if (s.drawing && map.getZoom() < DRAW_MIN_ZOOM && s.site) {
-          const c = map.getCenter();
-          const here: LngLat = [c.lng, c.lat];
-          ctl.flyToStreet(inZone(here, s.site.zone) ? here : zoneCentre(s.site.zone.polygons), DRAW_ZOOM);
-        }
-        map.getCanvas().style.cursor = s.drawing ? 'crosshair' : '';
-        if (s.drawing) map.doubleClickZoom.disable();
-        else map.doubleClickZoom.enable();
       }
     });
 

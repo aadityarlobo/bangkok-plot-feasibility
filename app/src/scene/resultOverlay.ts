@@ -28,6 +28,31 @@ export function plateEdges(design: Design | null): Segment[] {
   });
 }
 
+/** The selected design's silhouette: the outline of its stack of plates, uprights included. */
+export function designOutline(design: Design | null): Segment[] {
+  if (!design || !design.available) return [];
+  return stackEdges(design.floors.map((f) => ({ polygons: insetMulti(f.polygons, PLATE_INSET), base: f.base, top: f.top - floorGap(f.base, f.top) })));
+}
+
+/** Height at which plan outlines are drawn in the 2D view, just above the ground slabs, m. */
+export const PLAN_LINE_Z = 0.45;
+
+/**
+ * For the 2D view: the outline of every distinct floor shape in a stack, all drawn at ground level, so the
+ * plan shows where upper floors step in without leaning with the perspective.
+ */
+export function planOutlines(levels: readonly { polygons: readonly LngLat[][][] }[], inset = 0): Segment[] {
+  const seen = new Set<string>();
+  const out: Segment[] = [];
+  for (const l of levels) {
+    const key = JSON.stringify(l.polygons);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(...outlineAt(inset ? insetMulti(l.polygons, inset) : l.polygons, PLAN_LINE_Z));
+  }
+  return out;
+}
+
 /** A second design as an outline beside the selected one, for compare. */
 export function compareEdges(design: Design | null): Segment[] {
   if (!design || !design.available) return [];
@@ -213,8 +238,11 @@ export function slopePlane(result: EngineResult, design: Design | null): SlopePl
   };
 }
 
-/** Labels on the plot's roads with the width in use, marked when it was typed. */
-export function roadLabels(result: EngineResult): SceneLabel[] {
+/**
+ * Labels on the plot's roads with the width in use, marked when it was typed. `nearest` holds, by road
+ * key, the gap in metres for a road the auto rule took as the nearest one; its label says so.
+ */
+export function roadLabels(result: EngineResult, nearest: ReadonlyMap<string, number> = new Map()): SceneLabel[] {
   if (!result.plot || result.input.plot.length < 3) return [];
   const l = local(result.input.plot);
   return result.plot.frontages.map((f) => {
@@ -223,7 +251,9 @@ export function roadLabels(result: EngineResult): SceneLabel[] {
     const out = f.width / 2 + 1;
     const [lng, lat] = l.proj.toLngLat([(e.a[0] + e.b[0]) / 2 - e.inward[0] * out, (e.a[1] + e.b[1]) / 2 - e.inward[1] * out]);
     const typed = result.input.edges[i]?.widthSource === 'user';
-    return { at: [lng, lat, 0] as P3, text: `${f.roadName ? `${f.roadName}, ` : ''}${fmt1(f.width)} m${typed ? ', typed' : ''}`, tone: 'road' as const, place: 'centre' as const };
+    const gap = nearest.get(f.roadKey);
+    const near = gap === undefined ? '' : `. Nearest road, ${gap < 0.5 ? 'under 1' : Math.round(gap)} m away`;
+    return { at: [lng, lat, 0] as P3, text: `${f.roadName ? `${f.roadName}, ` : ''}${fmt1(f.width)} m${typed ? ', typed' : ''}${near}`, tone: 'road' as const, place: 'centre' as const };
   });
 }
 

@@ -20,6 +20,8 @@ export const CheckIcon = () => <Icon><path d="m4.5 10.5 3.5 3.5 7.5-8" /></Icon>
 export const CrossIcon = () => <Icon><path d="m5 5 10 10M15 5 5 15" /></Icon>;
 export const AlertIcon = () => <Icon><path d="M10 3.5 2.8 16h14.4L10 3.5Z" /><path d="M10 8.5v3.5M10 14.2v.1" /></Icon>;
 export const CompassIcon = () => <Icon><path d="m10 2.8 3 7.2h-6l3-7.2Z" fill="currentColor" /><path d="m7 10 3 7.2 3-7.2" /></Icon>;
+export const TurnLeftIcon = () => <Icon><path d="M5 7.5A6 6 0 1 1 4 11" /><path d="M4.5 3.5V7.5H8.5" /></Icon>;
+export const TurnRightIcon = () => <Icon><path d="M15 7.5A6 6 0 1 0 16 11" /><path d="M15.5 3.5V7.5H11.5" /></Icon>;
 export const FrameIcon = () => <Icon><path d="M3.5 7V3.5H7M13 3.5h3.5V7M16.5 13v3.5H13M7 16.5H3.5V13" /><circle cx="10" cy="10" r="2" /></Icon>;
 export const SunIcon = () => <Icon><circle cx="10" cy="10" r="3.2" /><path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1" /></Icon>;
 export const MoonIcon = () => <Icon><path d="M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8Z" /></Icon>;
