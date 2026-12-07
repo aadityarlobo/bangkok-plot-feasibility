@@ -2,7 +2,11 @@
 
 A browser tool for one question: what can be built on this plot?
 
-Draw a plot on a map of Sukhumvit Soi 23 to 53 (Bangkok zone ย.10-4), confirm the road it faces and pick a building type. The tool shows the rules that apply with their legal sources, the space a building may fill in 3D among the real neighbouring buildings, and designs that fit, each with a pass/fail checklist and a floor-by-floor area table.
+Put a plot on a map of Sukhumvit Soi 23 to 53 (Bangkok zone ย.10-4), confirm the road it faces and pick a building type. The tool shows the rules that apply with their legal sources, the space a building may fill in 3D among the real neighbouring buildings, and designs that fit, each with a pass/fail checklist and a floor-by-floor area table.
+
+Live: https://bangkok-plot-feasibility-orpin.vercel.app
+
+Three ways to enter a plot: pull it from the road (frontage, then depth, or type them and the deed area), place it corner by corner with corners snapping to surveyed lines, or start from a building's outline. The chosen design prints as a two-page summary and downloads as IFC, DXF or OBJ for an architect.
 
 It is a feasibility study, not a permit check.
 
@@ -15,7 +19,7 @@ npm run data     # copies the site data into the app
 npm run dev
 ```
 
-`npm test` runs the 313 tests. `npm run perf` runs the timing targets on their own; they only mean something on a quiet machine.
+`npm test` runs the tests (451 at the last count). `npm run perf` runs the timing targets on their own; they only mean something on a quiet machine. `npm run sweep` runs the engine on 1,000 varied plots and checks each result against itself (about 12 minutes).
 
 ## How it was built
 
@@ -23,6 +27,7 @@ npm run dev
 2. A spec with every rule, clash and edge case, reviewed by an independent reader before any code. It found 21 problems; all were fixed on paper.
 3. The engine and the screen, built against the spec. Every legal number lives in one rule table.
 4. An independent break test and an independent design review of the real screens, then one batch of fixes and one confirming check.
+5. A live run on the deployed site, which found faults the reviews had not: a plot drawn by eye missing its road, designs that did not read as buildings, a view that would not turn. Then a 1,000-case sweep of the engine, which found the weak designs and the wrong reason sentences.
 
 `DECISIONS.md` lists each judgment call and each mistake that the reviews caught.
 
@@ -42,6 +47,7 @@ npm run dev
 | `app/` | The tool: rule table, engine, map and panels |
 | `research/data-rights-audit.md` | What the law and the publishers say about reusing the data |
 | `research/open-building-data.md` | Open building datasets, measured against the city survey |
+| `research/plot-detection.md` | A test of outlining a plot from one click on a satellite picture (Segment Anything), on 13 real plots, and why it was not shipped |
 | `data/baked/` | The site data the app ships, with its own README |
 | `scripts/bake-data.mjs` | Fetches and checks the site data for the zone |
 

@@ -1,0 +1,328 @@
+{
+ "01_tower_wall": {
+  "conf": "medium",
+  "why": "Road edge on the west; rear walls of the northern neighbours; the pool deck to the east is the tower's own; south edge at the backs of the shophouse row. The tower leans hard, so the roof is not the footprint.",
+  "lonlat": [
+   [
+    100.56514889001846,
+    13.73081557002163
+   ],
+   [
+    100.56592136621475,
+    13.73081557002163
+   ],
+   [
+    100.56592136621475,
+    13.73051853647538
+   ],
+   [
+    100.56617617607117,
+    13.73051853647538
+   ],
+   [
+    100.56617617607117,
+    13.730297063849546
+   ],
+   [
+    100.56598842144012,
+    13.730297063849546
+   ],
+   [
+    100.56598842144012,
+    13.729906229293698
+   ],
+   [
+    100.56514889001846,
+    13.729906229293698
+   ]
+  ]
+ },
+ "02_tower_lowrise": {
+  "conf": "medium",
+  "why": "Road edges on the north and west; the red-roof hotel wall on the east; the south edge under the tower's own pool, where the houses start.",
+  "lonlat": [
+   [
+    100.56783378124237,
+    13.742561121186386
+   ],
+   [
+    100.56836485862732,
+    13.74246472043394
+   ],
+   [
+    100.56837022304535,
+    13.741969688918166
+   ],
+   [
+    100.56776136159897,
+    13.74198271607672
+   ]
+  ]
+ },
+ "03_house_garden": {
+  "conf": "low",
+  "why": "White pyramid-roof house plus the garden east of it to the soi; north and south edges at the neighbouring building rows; west edge at the wall against the dark-roof house. No wall is clearly visible in the garden.",
+  "lonlat": [
+   [
+    100.57602792978287,
+    13.741096867645135
+   ],
+   [
+    100.57649731636047,
+    13.741096867645135
+   ],
+   [
+    100.5765026807785,
+    13.740883221345648
+   ],
+   [
+    100.57602792978287,
+    13.740883221345648
+   ]
+  ]
+ },
+ "04_shophouse": {
+  "conf": "medium",
+  "why": "One unit: road edge in front, back wall of the row behind; unit width from the roof seams (about 4.4 m).",
+  "lonlat": [
+   [
+    100.57651609182358,
+    13.742639283929519
+   ],
+   [
+    100.57666093111038,
+    13.742639283929519
+   ],
+   [
+    100.57666093111038,
+    13.742600202561212
+   ],
+   [
+    100.57651609182358,
+    13.742600202561212
+   ]
+  ]
+ },
+ "05_corner": {
+  "conf": "high",
+  "why": "Road edges on the east and south; west wall against the trees; north wall against the dark-roof building, including the yard.",
+  "lonlat": [
+   [
+    100.57656437158585,
+    13.737331974449175
+   ],
+   [
+    100.57692110538483,
+    13.737331974449175
+   ],
+   [
+    100.57694792747498,
+    13.737040160132521
+   ],
+   [
+    100.57656437158585,
+    13.737014105265152
+   ]
+  ]
+ },
+ "06_empty": {
+  "conf": "high",
+  "why": "Lane and wall on the north; road on the east; wall line on the south; house rows on the west, with a notch for the house in the north-west corner.",
+  "lonlat": [
+   [
+    100.57583212852478,
+    13.74388727886258
+   ],
+   [
+    100.57642221450806,
+    13.743895095093821
+   ],
+   [
+    100.57642221450806,
+    13.743202054910265
+   ],
+   [
+    100.57564973831177,
+    13.743196844074053
+   ],
+   [
+    100.57564973831177,
+    13.743775246186145
+   ],
+   [
+    100.57583212852478,
+    13.743775246186145
+   ]
+  ]
+ },
+ "07_carpark": {
+  "conf": "high",
+  "why": "Road edges on the north and west; the long shed is inside the lot; east wall at the tree line; south edge where the buildings with the pool begin.",
+  "lonlat": [
+   [
+    100.57701498270035,
+    13.73700107783038
+   ],
+   [
+    100.5775111913681,
+    13.736995866856269
+   ],
+   [
+    100.5775111913681,
+    13.736438291956972
+   ],
+   [
+    100.57701498270035,
+    13.736438291956972
+   ]
+  ]
+ },
+ "08_trees": {
+  "conf": "low",
+  "why": "Road edges east and west; buildings on the north and south. Walls are hidden by trees, so both cross edges are guesses.",
+  "lonlat": [
+   [
+    100.56708544492722,
+    13.741670064071545
+   ],
+   [
+    100.56752264499664,
+    13.74166224776607
+   ],
+   [
+    100.56765139102936,
+    13.741617955363452
+   ],
+   [
+    100.56758970022202,
+    13.7411880580795
+   ],
+   [
+    100.56703180074692,
+    13.7411880580795
+   ]
+  ]
+ },
+ "09_compound": {
+  "conf": "low",
+  "why": "Whole campus block: road on the north, east and west; the southern limit is a guess at the long dark building; the row houses on the west are left out. The plot is far larger than any one building.",
+  "lonlat": [
+   [
+    100.5650469660759,
+    13.7437648245391
+   ],
+   [
+    100.56681722402573,
+    13.743389644936759
+   ],
+   [
+    100.56656241416931,
+    13.742378741350995
+   ],
+   [
+    100.56577116250992,
+    13.742482958417174
+   ],
+   [
+    100.56534200906754,
+    13.742639283929519
+   ],
+   [
+    100.56534200906754,
+    13.743160368217312
+   ],
+   [
+    100.5650469660759,
+    13.743238530760514
+   ]
+  ]
+ },
+ "10_narrow": {
+  "conf": "medium",
+  "why": "One long building beside the soi, about 13 m by 28 m; road edge on the east, the row houses on the west, neighbours north and south.",
+  "lonlat": [
+   [
+    100.57667434215546,
+    13.743045729773442
+   ],
+   [
+    100.57679772377014,
+    13.743045729773442
+   ],
+   [
+    100.57682991027832,
+    13.742795609337554
+   ],
+   [
+    100.57669579982758,
+    13.742795609337554
+   ]
+  ]
+ },
+ "11_mainroad": {
+  "conf": "low",
+  "why": "The east part of the commercial row on Sukhumvit with one roof treatment, road edge in front, back wall behind. The row is many units; where one owner's land ends is a guess.",
+  "lonlat": [
+   [
+    100.56833535432816,
+    13.731641529746963
+   ],
+   [
+    100.56847482919693,
+    13.731737934951155
+   ],
+   [
+    100.56873232126236,
+    13.73151646347705
+   ],
+   [
+    100.56864380836487,
+    13.731367947194887
+   ]
+  ]
+ },
+ "12_example": {
+  "conf": "low",
+  "why": "House and its tree garden between the big hall and the soi: road edges east and south; the gap beside the hall on the west; the domed-roof house plot on the north.",
+  "lonlat": [
+   [
+    100.5766636133194,
+    13.736581594043715
+   ],
+   [
+    100.57698547840118,
+    13.736581594043715
+   ],
+   [
+    100.5770069360733,
+    13.73628717329786
+   ],
+   [
+    100.5766636133194,
+    13.736268934832411
+   ]
+  ]
+ },
+ "13_hotel": {
+  "conf": "medium",
+  "why": "The low-rise hotel block around its pool, wall to wall; the lawn to the north is left out because a path seems to divide it.",
+  "lonlat": [
+   [
+    100.56834876537323,
+    13.74241521732943
+   ],
+   [
+    100.56910514831543,
+    13.742264102524654
+   ],
+   [
+    100.56905686855316,
+    13.741899342249468
+   ],
+   [
+    100.56834071874619,
+    13.742029613841511
+   ]
+  ]
+ }
+}

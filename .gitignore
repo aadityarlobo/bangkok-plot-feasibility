@@ -13,3 +13,7 @@ data/open/
 
 .vercel
 .env*
+
+# Satellite crops from the outlining test: the imagery terms do not allow republishing them.
+research/plot-detection/*.jpg
+research/plot-detection/*.png
