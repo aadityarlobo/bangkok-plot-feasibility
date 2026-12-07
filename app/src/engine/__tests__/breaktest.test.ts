@@ -77,7 +77,10 @@ describe('defect 2: what limits the plot', () => {
   it('a slope-only stop reads as the brief gives it', () => {
     const b = get(evaluate(workedExample(), SITE), 'B');
     expect(b.limit?.kind).toBe('slope');
-    expect(b.limit?.sentence).toMatch(/^The height slope stops the building at \d+ floors; [\d,]+ sq m of the allowed 12,787 sq m cannot be used\.$/);
+    // B is the straight tower: one plate on every floor, so the sentence says why a taller one would hold less.
+    expect(b.name).toBe('Straight tower');
+    expect(b.limit?.sentence).toMatch(/^The height slope stops the building at \d+ floors: a taller straight tower would need a smaller plate on every floor and hold less; [\d,]+ sq m of the allowed 12,787 sq m cannot be used\.$/);
+    expect(b.limit?.short).toBe('Height slope sets plate and height');
   });
 
   it('corner plot in wider-road mode: the height row shows only the road that governs', () => {

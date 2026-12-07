@@ -184,7 +184,10 @@ function searchTrim(env: Env, evalAt: (t: number) => Candidate, range: [number, 
     if (candidateFail(env, evalAt(mid), cap, minPlate) === null) lo = mid;
     else hi = mid;
   }
-  return evalAt(lo).area >= minPlate ? { t: lo, cause } : null;
+  if (evalAt(lo).area < minPlate) return null;
+  // The rule that stops the plate is the one that fails just past the cut found, not the first to fail at full
+  // depth: a plate may fail planting at full depth and, once cut back, be stopped by the road-facing line.
+  return { t: lo, cause: candidateFail(env, evalAt(hi), cap, minPlate) ?? cause };
 }
 
 /**
@@ -235,6 +238,8 @@ function trimFront(env: Env, p: Poly, target: number): Poly | null {
 export interface StackEnd {
   end: 'slope' | 'lowriseCeiling' | 'setbacks';
   rule: string;
+  /** B: one plate on every floor, so the slope sets the plate and the height together. */
+  constantPlate?: boolean;
 }
 
 /** What stopped a design, as the drafts know it; checks.ts turns it into the shown limit. */
@@ -454,7 +459,8 @@ function skyline(env: Env, tower: Poly, reach: number): Ring {
 }
 
 /**
- * B: the slice at the level needed to reach the cap, on every floor. When that plate's road face is more
+ * B, the straight tower: one plate on every floor, the slice at the level needed to reach the cap (or, where the
+ * cap cannot be reached, the level whose plate times its floors holds the most). When that plate's road face is more
  * than 20 m from the road (or otherwise fails the facade rule) the lowest floor becomes a podium: the
  * tower plate swept forward to the setback line inside the ground slice (SPEC 16.3). One podium floor is
  * enough, because the facade rule is tested on the ground plate.
@@ -510,7 +516,7 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number):
   };
   // The search measures the trimmed plate before the clean-up that removes parts narrower than the minimum
   // width; a level whose trimmed plate then falls apart (an L whose arm the height slope narrows below 8 m)
-  // is left out and the next best level is used, so the slim tower is not refused while a plate fits.
+  // is left out and the next best level is used, so the straight tower is not refused while a plate fits.
   const skip = new Set<number>();
   let why: string | null = null;
   for (let guard = 0; guard <= order.length; guard++) {
@@ -540,10 +546,10 @@ function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: {
   if (!clean.length) {
     const first = plates[0] ? largestPiece(openPlate([plates[0]])) : null;
     const left = first ? areaR(polyArea(first)) : 0;
-    return `Trimmed to meet the rules, the slim tower plate keeps only ${fmtInt(left)} sq m in parts at least ${2 * MODEL.openingRadius} m wide, under the ${minPlate} sq m minimum.`;
+    return `Trimmed to meet the rules, the straight tower plate keeps only ${fmtInt(left)} sq m in parts at least ${2 * MODEL.openingRadius} m wide, under the ${minPlate} sq m minimum.`;
   }
   const trim = t < best.range[1] - MODEL.checkTolerance ? (best.cause ?? 'facade') : null;
-  const draft = finishFill(env, clean, cap, minPlate, notes, trim, { end: 'slope', rule: 'B-HEIGHT' });
+  const draft = finishFill(env, clean, cap, minPlate, notes, trim, { end: 'slope', rule: 'B-HEIGHT', constantPlate: true });
   return { ...draft, podiumFloors: best.podium ? 1 : 0 };
 }
 

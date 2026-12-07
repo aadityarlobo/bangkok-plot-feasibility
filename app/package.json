@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "test": "vitest run",
     "perf": "vitest run src/engine/__tests__/perf.test.ts",
+    "sweep": "vitest run --config vitest.sweep.config.ts",
     "lint": "oxlint",
     "data": "node scripts/copy-data.mjs",
     "preview": "vite preview"

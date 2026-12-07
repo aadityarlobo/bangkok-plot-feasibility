@@ -115,7 +115,9 @@ describe('SPEC 7 edge cases', () => {
     const a = r.designs.find((d) => d.id === 'A');
     expect(a?.limit?.kind).toBe('cap');
     expect(a?.limitKind).toBe('cap');
-    expect(a?.limit?.sentence).toBe(`The floor area cap of ${(r.tracks?.tower.cap ?? 0).toLocaleString('en-US')} sq m is reached at ${a?.floorsCount} floors.`);
+    // The cap is met on exact areas; when the floors, each shown to the nearest sq m, add up to less, the sentence says so (8 Dec).
+    const shownTotal = a && a.floorArea < (r.tracks?.tower.cap ?? 0) ? ` Each floor is shown to the nearest sq m, so the floors add up to ${a.floorArea.toLocaleString('en-US')} sq m.` : '';
+    expect(a?.limit?.sentence).toBe(`The floor area cap of ${(r.tracks?.tower.cap ?? 0).toLocaleString('en-US')} sq m is reached at ${a?.floorsCount} floors.${shownTotal}`);
     expect(a?.floorArea).toBeLessThanOrEqual(r.tracks?.tower.cap ?? 0);
     expect(r.tracks?.tower.capLevel).toEqual({ level: a?.floorsCount, height: Math.round((a?.floorsCount ?? 0) * 3.2 * 10) / 10 });
     expect(r.rules.find((x) => x.ruleId === 'Z-FAR')?.binding).toBe(true);

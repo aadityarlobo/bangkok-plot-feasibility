@@ -81,7 +81,7 @@ Symbols: A plot area; W road width; GFA total floor area; H height; F_max larges
 Generated from the slices, not hand-drawn. Each returns floors (level, top height, plate area, running total), GFA, FAR used, height, coverage, open space required and provided, planted area, parking spaces, sellable area, and the checklist.
 
 - **A. Full block** (tower track): fill every slice from the ground up until the floor area cap; the last floor is trimmed to land on the cap. Shortest building, largest plates.
-- **B. Slim tower** (tower track): one constant plate, the largest plate that still exists at the height needed to reach the cap, placed at the rear; rises until the cap, the slope or 60 floors. Tallest building, most open ground.
+- **B. Straight tower** (tower track): the same plate on every floor: the plate the height slope leaves at the top floor (so it sits back from the road where the slope cuts the front), trimmed from the rear for open space and planting. It rises to the cap if a straight tower can reach it (then it is the tallest straight tower that does), otherwise to the number of floors that holds the most. Where the slope binds it is usually shorter than A, with about A's ground plate on every floor (example plot, 8 Dec: A 21 floors, 67.2 m; B 17 floors of 803 sq m, 54.4 m). Renamed from "Slim tower" on 8 Dec; see DECISIONS.md 23.
 - **C. Low-rise** (low-rise track): fill slices under 23 m; GFA under 10,000 sq m.
 - When the tower track is off, the tool shows C and **D. Courtyard low-rise** (C with a reduced plate that leaves 40% of the plot open), so there are always two.
 - **Push a design**: plus and minus floors and a plate scale (60 to 110%). The checklist updates live and may fail; a failed row names the rule and by how much.
@@ -240,7 +240,7 @@ Local flat projection using the WGS84 ellipsoid's two radii of curvature at the 
 
 **G. Designs**
 - A. Full block: every slice from the ground up, after F, until the floor area cap. The last floor is trimmed from the road side so the total lands on the cap rounded down to a whole sq m.
-- B. Slim tower: the slice at the height needed to reach the cap, used unchanged on every floor (valid by construction, because slices nest). No "placed at the rear". Stops at the cap or the slope.
+- B. Straight tower (named Slim tower until 8 Dec): the slice at the height needed to reach the cap, used unchanged on every floor (valid by construction, because slices nest). No "placed at the rear". Stops at the cap or the slope.
 - C. Low-rise: the low-rise stack with the most floor area, under 23 m and under 10,000 sq m.
 - D. Open low-rise: C inset evenly until open space is at least max(40% of plot, C's open space + 10% of plot).
 - Where fewer than two designs fit, the screen says which track failed and why. "No design fits" is a valid result with reasons.
@@ -271,7 +271,7 @@ Local flat projection using the WGS84 ellipsoid's two radii of curvature at the 
 Source: `research/risk-checks.md`, seven checks.
 
 1. **Office is the second building type** (verified in the legal text). Same floor area ratio (8) and open space ratio (4%) as a condominium. Differences:
-   - Use condition: an office over 10,000 sq m is allowed only on a road at least 12 m wide (frontage chain at least 12 m on it) or within 500 m of a rail station platform (plan clause 17(10), 36, 37). We hold station points, not platform edges, so the row shows the measured distance and says "measured to the station point"; between 450 and 550 m it is marked "close to the limit, check on site".
+   - Use condition: an office over 10,000 sq m is allowed only on a road at least 12 m wide (frontage chain at least 12 m on it) or within 500 m of a rail station platform (plan clause 17(10), 36, 37). We hold station points, not platform edges, so the row shows the measured distance and says "measured to the station point"; between 450 and 550 m it is marked "close to the limit, check on site". On the road route plan clause 36(2) adds two conditions we cannot test (the road stays at least 12 m wide until it joins another public road at least 12 m wide on one side and 8 m on the other, and the plot is within 200 m of that road): they are in the rule statement and on the office checklist as "assumed, not verified" whenever the road, not the station, is what allows the office (added 8 Dec).
    - Open space: 10% of the plot and 10% of the largest floor, in place of 30%.
    - Parking: 1 space per 60 sq m.
    - Units and average unit size do not apply; sellable becomes lettable.

@@ -1,7 +1,7 @@
 // Confirm-review items 3 and 6.
 // 3: a design card never names a different limit from the headline: the card text is the engine's own short
 //    form of the design's limit, on 200 random plots.
-// 6: on an L-shaped plot with 20 m arms on a 12 m road the slim tower is built (it was refused with "no floor
+// 6: on an L-shaped plot with 20 m arms on a 12 m road the straight tower (B) is built (it was refused with "no floor
 //    plate of the minimum size fits" while the full block built 13 floors).
 
 import { describe, expect, it } from 'vitest';
@@ -62,7 +62,7 @@ describe('design cards name the engine limit', () => {
   });
 });
 
-describe('slim tower on an L-shaped plot', () => {
+describe('straight tower (B) on an L-shaped plot', () => {
   it('20 m arms on a 12 m road: B is built when A builds', () => {
     const pts: [number, number][] = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60]];
     const result = evaluate(makeInput(pts, [road(12), neighbour(), neighbour(), neighbour(), neighbour(), neighbour()]), SITE);

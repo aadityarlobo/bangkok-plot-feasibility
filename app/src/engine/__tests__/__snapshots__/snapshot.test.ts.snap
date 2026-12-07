@@ -1823,7 +1823,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 45566,
           "footprint": 4173,
           "ground": 3344,
@@ -1903,7 +1903,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 45011,
           "footprint": 3528,
           "ground": 2798,
@@ -2143,7 +2143,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 41925,
           "footprint": 3786,
           "ground": 3036,
@@ -2223,7 +2223,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 42724,
           "footprint": 3783,
           "ground": 3090,
@@ -2623,7 +2623,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 37898,
           "footprint": 3361,
           "ground": 2680,
@@ -2783,7 +2783,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB B-FRONT Z-FAR B-OPEN-BKK",
+          "binding": "B-HR-SB B-FRONT Z-FAR Z-GREEN B-OPEN-BKK",
           "cap": 30000,
           "footprint": 9430,
           "ground": 7794,
@@ -3343,7 +3343,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 42863,
           "footprint": 3887,
           "ground": 3120,
@@ -3503,7 +3503,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 70804,
           "footprint": 6630,
           "ground": 5611,
@@ -3743,7 +3743,7 @@ exports[`fifty fixed plots > give exactly the displayed numbers recorded in the 
       "tracks": [
         {
           "allowed": true,
-          "binding": "B-HR-SB Z-FAR Z-OSR",
+          "binding": "B-HR-SB Z-FAR Z-GREEN Z-OSR",
           "cap": 53419,
           "footprint": 5028,
           "ground": 4050,

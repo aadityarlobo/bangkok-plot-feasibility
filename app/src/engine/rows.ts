@@ -55,7 +55,9 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild, causes: R
   // Use.
   const use = env.officeUse;
   if (use.applies) {
-    rows.push(rowOf(R['Z-USE-OFFICE'], null, fig(`Above ${fmtArea(use.threshold)}: frontage ${R['Z-USE-OFFICE'].params.minFrontage} m on a road ≥ ${R['Z-USE-OFFICE'].params.minRoadWidth} m, or a station within ${R['Z-USE-OFFICE'].params.stationRadius} m`, use.threshold, 'sq m'), fig(`${use.ok ? 'Met' : `Not met: floor area capped at ${fmtArea(use.threshold)}`} (${use.text})`, use.stationDistance, 'm'), !use.ok));
+    const office = R['Z-USE-OFFICE'].params;
+    const met = !use.ok ? `Not met: floor area capped at ${fmtArea(use.threshold)}` : use.stationOk ? 'Met by the station' : `Met by the road, assuming it stays ${office.joinRoadWidth} m wide until it joins another public road within ${office.joinReach} m of the plot (not verified)`;
+    rows.push(rowOf(R['Z-USE-OFFICE'], null, fig(`Above ${fmtArea(use.threshold)}: frontage ${office.minFrontage} m on a road ≥ ${office.minRoadWidth} m, or a station within ${office.stationRadius} m`, use.threshold, 'sq m'), fig(`${met} (${use.text})`, use.stationDistance, 'm'), !use.ok));
     rows.push(rowOf(R['Z-STATION'], null, fig('Distance from the station platform edge'), fig('Measured to the station point: platform edges are not in the data', use.stationDistance, 'm'), false, true));
   } else {
     rows.push(rowOf(R['Z-USE-Y10'], null, fig('Allowed at any size'), fig(env.type.label), false));
@@ -84,6 +86,7 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild, causes: R
   );
   rows.push(rowOf(R['Z-BONUS-PUBLIC'], null, fig('Public buildings only'), fig('Not offered'), false, true));
   rows.push(rowOf(R['B-FAR10'], 'tower', fig(`≤ ${R['B-FAR10'].params.maxFar} × plot area ${shownArea} = ${fmtArea(areaDown(R['B-FAR10'].params.maxFar * A))} (rounded down)`, R['B-FAR10'].params.maxFar, 'ratio'), fig(`Zone ratio ${fmt2(env.farRatio)} is lower`), env.farRatio > R['B-FAR10'].params.maxFar));
+  rows.push(rowOf(R['B-BASEMENT'], 'tower', fig('No dwellings on floors below ground'), fig('No dwellings placed below ground'), false, true));
   // Class and frontage. On the low-rise track the class thresholds are the ceiling a design can stop at.
   const hrBinds = mainCauses.includes('B-HR');
   const xlBinds = mainCauses.includes('B-XL');
@@ -99,6 +102,7 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild, causes: R
       !f10 || env.towerCap.reasons.length > 0,
     ),
   );
+  rows.push(rowOf(R['B-ACCESS'], 'tower', fig(`${fmtM2(R['B-ACCESS'].params.minWidth)} wide from the road to the building`, R['B-ACCESS'].params.minWidth, 'm'), fig('Not checked: check the plot is this wide behind the frontage'), false, true));
   // Setbacks.
   const towerSb = tower.setbacks;
   const widened = env.ctx.roads.filter((r) => r.widen > 0);
@@ -125,6 +129,7 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild, causes: R
     rows.push(rowOf(R['B-SIDE-BKK'], 'lowrise', fig(`${R['B-SIDE-BKK'].params.lowDistance} m; ${R['B-SIDE-BKK'].params.highDistance} m from the ${R['B-SIDE-BKK'].params.storeyThreshold}rd storey or above ${R['B-SIDE-BKK'].params.heightThreshold} m`), fig(`${fmtM2(nb.distance)}${lowText}`, nb.distance, 'm'), true));
     rows.push(rowOf(R['B-SIDE-55'], 'lowrise', fig(`${R['B-SIDE-55'].params.lowDistance} m up to ${R['B-SIDE-55'].params.heightThreshold} m high; ${R['B-SIDE-55'].params.highDistance} m above`), fig(`${fmtM2(nb.distance)}${lowText}`, nb.distance, 'm'), false));
   }
+  if (env.type.id === 'office') rows.push(rowOf(R['B-REAR-WALK'], null, fig(`${R['B-REAR-WALK'].params.width} m uncovered walkway behind a commercial building`, R['B-REAR-WALK'].params.width, 'm'), fig('Not checked: unclear whether an office counts; every design keeps at least this much clear from neighbour edges'), false, true));
   rows.push(rowOf(R['B-AROUND'], 'lowrise', fig(`${R['B-AROUND'].params.lowDistance} m up to ${R['B-AROUND'].params.heightThreshold} m high; ${R['B-AROUND'].params.highDistance} m above`), fig('Applied on every edge'), false));
   if (env.ctx.edges.some((e) => e.kind === 'waterway')) {
     rows.push(rowOf(R['B-WATER'], null, fig(`${R['B-WATER'].params.narrowDistance} m (under ${R['B-WATER'].params.narrowWidth} m wide) or ${R['B-WATER'].params.wideDistance} m`), fig('On waterway edges'), true));

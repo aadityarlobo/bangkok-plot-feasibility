@@ -63,4 +63,7 @@ export const MODEL = {
   geometryTolerance: 0.005,
   /** A plate counts as above the slope only with at least this much area above it (shown as 0 sq m below it), sq m. */
   slopeAreaTolerance: 0.5,
+  /** A passing floor whose measured limit is at most this far below its top (a point on the line between two
+   *  roads' regions) is shown with the limit at its top, m. */
+  slopeShownTolerance: 0.5,
 } as const;

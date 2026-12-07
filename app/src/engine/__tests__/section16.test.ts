@@ -40,6 +40,33 @@ describe('16.1 office', () => {
     expect(row?.valueUsed.text).toMatch(/measured to the station point/);
   });
 
+  it('allowed by the road route: the road continuing to another road is a checklist row, assumed, not verified', () => {
+    const r = office(12, [0, 2000]);
+    const a = design(r, 'A');
+    expect(a.floorArea).toBeGreaterThan(10000);
+    const row = a.checklist.find((x) => x.ruleId === 'Z-USE-OFFICE' && x.pass === null);
+    expect(row?.label).toBe('Road stays 12 m wide to another public road');
+    expect(row?.required).toMatch(/12 m wide on one side and 8 m on the other, within 200 m of the plot/);
+    expect(row?.provided).toBe('Assumed, not verified');
+    expect(r.rules.find((x) => x.ruleId === 'Z-USE-OFFICE')?.valueUsed.text).toMatch(/^Met by the road, assuming .* \(not verified\)/);
+    // A low-rise office (under 10,000 sq m) does not need the road route at all.
+    expect(design(r, 'C').checklist.some((x) => x.ruleId === 'Z-USE-OFFICE' && x.pass === null)).toBe(false);
+  });
+
+  it('allowed by the station route (even with a 12 m road): no road-continuity row', () => {
+    const r = office(12, [0, 300 + 22.2]);
+    const a = design(r, 'A');
+    expect(a.floorArea).toBeGreaterThan(10000);
+    expect(a.checklist.filter((x) => x.ruleId === 'Z-USE-OFFICE').map((x) => x.pass)).toEqual([true]);
+    expect(r.rules.find((x) => x.ruleId === 'Z-USE-OFFICE')?.valueUsed.text).toMatch(/^Met by the station/);
+  });
+
+  it('a condominium has no road-continuity row for its use', () => {
+    const a = design(evaluate(workedExample(), SITE), 'A');
+    expect(a.checklist.filter((x) => x.ruleId === 'Z-USE-Y10').length).toBe(1);
+    expect(a.checklist.some((x) => x.ruleId === 'Z-USE-OFFICE')).toBe(false);
+  });
+
   it('on a 10 m road, station far away: capped at 10,000 sq m with the reason', () => {
     const r = office(10, [0, 2000]);
     expect(r.tracks?.tower.cap).toBe(10000);
@@ -149,10 +176,15 @@ describe('16.3 facade rule for every design; B on a podium', () => {
 });
 
 describe('16.4 to 16.8 and 15.M extras', () => {
-  it('no dwelling-below-ground rule anywhere', () => {
-    expect(Object.keys(RULES)).not.toContain('B-BASEMENT');
+  it('the dwelling-below-ground rule is listed for information on the tower track, and changes no number', () => {
+    expect(Object.keys(RULES)).toContain('B-BASEMENT');
     const r = evaluate(workedExample(), SITE);
-    expect(JSON.stringify(r)).not.toMatch(/BASEMENT|below ground may not/i);
+    const row = r.rules.find((x) => x.ruleId === 'B-BASEMENT');
+    expect(row).toMatchObject({ track: 'tower', informative: true, binding: false, verification: 'legal text' });
+    expect(row?.thai).toMatch(/ห้ามใช้เป็นที่อยู่อาศัย/);
+    // Listed even where the tower track is refused, with the other tower rules.
+    const narrow = evaluate(makeInput(TRAPEZOID, [road(8), neighbour(), neighbour(), neighbour()]), SITE);
+    expect(narrow.rules.find((x) => x.ruleId === 'B-BASEMENT')?.informative).toBe(true);
   });
 
   it('parking counted in floor area by default, labelled as our reading', () => {
