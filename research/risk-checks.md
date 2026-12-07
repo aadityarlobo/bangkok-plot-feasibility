@@ -1,6 +1,6 @@
 # Risk checks for the ย.10-4 tool (7 Dec 2026)
 
-Status: IN PROGRESS. Each check is appended as it finishes. Summary at the end.
+Status: COMPLETE 7 Dec 2026 (checks appended in the order finished: 6, 3, 1, 2, 7, 4, 3b-3c, 5). Summary at the end.
 
 Labels: **read in the legal text** (Gazette / official copy of the law itself), **read in a secondary source** (ASA compilation, law firm, news, practitioner), **not verified**.
 
@@ -11,7 +11,6 @@ Builds on `regulations.md` (F1-F17, sections 1-6) and `site-data.md` (section 11
 
 Done by a helper agent in ~2 min of web search; labels per line. "read on page" = product page opened; "snippet" = search-result summary only (not verified). Product pages are marketing, not the tools themselves.
 
-# Check 6: existing plot feasibility / zoning envelope tools
 
 Web only, 7 Dec 2026. "Read on page" = I fetched the URL; "snippet" = from a search-result summary, not opened. Marketing pages describe features, not screens; nothing below was tried hands-on.
 
@@ -117,7 +116,7 @@ FAR bonus difference: a hotel is an "อาคารสาธารณะ" (publ
 | Parking | 1 per unit (units ≥ 60 sq m); large building: greater of that and 1 per 120 sq m | **1 per 60 sq m** of building area ("สำนักงาน ให้มีที่จอดรถ 1 คันต่อพื้นที่อาคาร 60 ตารางเมตร"); applies when office rooms total ≥ 300 sq m (ข้อ ๘๓ (๖)), area counted excluding toilets, lifts, vaults, unoccupied archive rooms. Large building: greater of that and 1/120 | BKK Ordinance ข้อ ๘๓ (๖), ๘๔ (๖), ๘๔ (๑๖), ๘๕ | read in a secondary source |
 | Hotel parking (for reference) | — | ≤ 100 rooms: 10 spaces for the first 30 rooms + 1 per 5 rooms; above 100: + 1 per 10 rooms | BKK Ordinance ข้อ ๘๔ (๒) | read in a secondary source |
 | Road setback, height plane, side openings, 6 m HR setback, fire lane, frontage, FAR 10 | same | same (rules are by height/size, not use) | MR 55 ข้อ ๔๑, ๔๔, ๕๐; BKK ข้อ ๔๙, ๕๐, ๕๔, ๕๕; MR 33 ข้อ ๒-๕ | as in regulations.md |
-| Basement use | no dwelling below ground (MR 33 ข้อ ๗) | not restricted by that clause | MR 33 ข้อ ๗ | read in a secondary source |
+| Basement use | (corrected in Check 5: MR 33 ข้อ ๗ is about separate ventilation and waste-water systems for below-ground floors, not a dwelling ban; regulations.md F13 was wrong) | same | MR 33 ข้อ ๗ | read in two sources |
 | National parking MR 7 (2517) / MR 41 (2537) | — | may set other numbers | — | **not verified** |
 
 **What changes on screen when switching condo → office (worked on the regulations.md trapezoid, A = 1,598.4 sq m, FAR 8):**
@@ -223,3 +222,76 @@ Places looked:
 6. Gazette search (ratchakitcha.soc.go.th): HTTP 403 to automated fetches (twice), so the BD 7.1 and 7.2 texts and any Gazette-only regulation could not be read.
 
 **BD 7.1 content (2005 retail/wholesale ordinance, บริเวณที่ 3):** not read. A search snippet from an Office of the Council of State document describes a BMA rule banning retail/wholesale commercial buildings with ≥ 200 sq m (one or several buildings on one site) (comment.ocs.go.th, snippet, **not verified**, and not confirmed to be this ordinance or this area). Tool: if the user picks retail/commerce, show "subject to BMA ordinance 2548 on retail/wholesale buildings, area 3 (not modelled)"; do not offer retail as a modelled type.
+
+### 3c. Addendum: BD 7.1 (2005 retail/wholesale ordinance) read on a second source
+
+Longdo Law (mirror of the Council of State / Krisdika text): https://law.longdo.com/law/179/sub14231 — "ข้อบัญญัติกรุงเทพมหานคร เรื่อง กำหนดบริเวณห้ามก่อสร้าง ดัดแปลง หรือเปลี่ยนการใช้อาคารบางชนิดหรือบางประเภท ในพื้นที่บางส่วนในท้องที่กรุงเทพมหานคร พ.ศ. ๒๕๔๘". **Read in a secondary source** (consolidated web text; the area maps are not on the page, so which area each sub-district falls in comes only from the BMA GIS layer).
+- ข้อ ๓: "“อาคารพาณิชยกรรมประเภทค้าปลีกค้าส่ง” หมายความว่า อาคารที่ใช้ประโยชน์เพื่อการพาณิชยกรรม ... ที่มีพื้นที่ใช้สอยอาคารรวมกันเพื่อประกอบกิจการขายปลีกขายส่งสินค้าอุปโภคและบริโภคหลากหลายประเภทที่ใช้ในชีวิตประจำวัน ตั้งแต่ ๓๐๐ ตารางเมตรขึ้นไป แต่ไม่หมายความรวมถึงตลาด..." = a retail/wholesale building selling a wide range of everyday consumer goods with ≥ 300 sq m usable area (i.e. supermarkets/hypermarkets/convenience-type chains), not markets.
+- ข้อ ๔ (ค), **บริเวณที่ ๓** (covers ย.10-4 per the GIS): "ห้ามบุคคลใดก่อสร้างอาคารพาณิชยกรรมประเภทค้าปลีกค้าส่ง เว้นแต่ ... ตั้งแต่ ๓๐๐ ตารางเมตร แต่ไม่เกิน ๑,๐๐๐ ตารางเมตร" and then only if: plot on a public road ≥ **30 m** wide joining an equal or wider road; vehicle entrance ≥ 200 m from any junction of roads ≥ 12 m; front open space ≥ **50 m**; side and rear ≥ 6 m; open space ≥ 30% of the plot with ≥ 50% of it garden/planting; ≥ 500 m from religious sites, ancient monuments, schools or hospitals; EIA if required; traffic plan if ≥ 100 parking spaces.
+- Effect: a everyday-goods store of 300 sq m or more is in practice impossible on a Sukhumvit soi plot (no 30 m road, no 50 m front space). Shops below 300 sq m and non-everyday retail (fashion, restaurants, services) fall outside the definition. Repeal: the 2566 repeal ordinance (3b) does not list it.
+- Tool: for a condo or office podium, cap any supermarket-type tenancy below 300 sq m or flag it; do not model retail as a building type.
+
+## Check 5. Second, independent source for the building-law numbers
+
+Second source: **Longdo Law** (law.longdo.com), which republishes the Office of the Council of State (Krisdika) consolidated texts. Pages read today:
+- MR 33 "(ฉบับ Update ล่าสุด)": https://law.longdo.com/law/179/sub14058 ; MR 50 as enacted: https://law.longdo.com/law/179/sub13863
+- MR 55 "(ฉบับ Update ล่าสุด)": https://law.longdo.com/law/179/sub14056
+- BKK Building Control Ordinance 2544: https://law.longdo.com/law/179/sub14224
+Label: **read in a secondary source** (an independent republisher of the official text, in Thai numerals, independent of ASA's typesetting). Not tried: dpt.go.th and krisdika.go.th directly (time); ratchakitcha.soc.go.th returns 403 (four tries across this and the earlier session).
+
+| Clause | ASA (first source) | Longdo / Krisdika (second source) | Match |
+|---|---|---|---|
+| MR 33 ข้อ ๑ high-rise | ≥ 23.00 m, ground to roof-deck floor | "ความสูงตั้งแต่ ๒๓.๐๐ เมตรขึ้นไป การวัดความสูงของอาคารให้วัดจากระดับพื้นดินที่ก่อสร้างถึงพื้นดาดฟ้า" | yes |
+| MR 33 ข้อ ๑ extra-large | ≥ 10,000 sq m total or any one floor | "...พื้นที่รวมกันทุกชั้นหรือชั้นหนึ่งชั้นใด ... ตั้งแต่ ๑๐,๐๐๐ ตารางเมตรขึ้นไป" | yes |
+| MR 33 ข้อ ๒ | 12.00 m frontage; road ≥ 10.00 m (GFA ≤ 30,000) / ≥ 18.00 m (> 30,000), continuing to another such road; 12 m strip clear to the building | "...ไม่เกิน ๓๐,๐๐๐ ตารางเมตร ต้องมีด้านหนึ่งด้านใดของที่ดินนั้นยาวไม่น้อยกว่า ๑๒.๐๐ เมตร ติดถนนสาธารณะที่มีเขตทางกว้างไม่น้อยกว่า ๑๐.๐๐ เมตร" ... "๑๘.๐๐ เมตร"; "ต้องมีความกว้างไม่น้อยกว่า ๑๒.๐๐ เมตร ยาวต่อเนื่องกันโดยตลอดจนถึงบริเวณที่ตั้งของอาคาร" | yes |
+| MR 33 ข้อ ๓ | 6.00 m uncovered road around building; may sit in a roadside no-build strip; measured from a planned road line | "ผิวถนนที่มีผิวการจราจรกว้างไม่น้อยกว่า ๖.๐๐ เมตร ที่ปราศจากสิ่งปกคลุมโดยรอบอาคาร" + same two paragraphs | yes |
+| MR 33 ข้อ ๔ | 6.00 m from neighbours' land and public roads, above or below ground, not foundations | "...ไม่ว่าจะอยู่ในระดับเหนือพื้นดินหรือต่ำกว่าร... ๖.๐๐ เมตร ทั้งนี้ ไม่รวมถึงส่วนที่เป็นรากฐานของอาคาร" | yes |
+| MR 33 ข้อ ๕ | FAR ≤ 10:1 (all buildings on the site) | "๑๐ ต่อ ๑" (both paragraphs) | yes |
+| MR 33 ข้อ ๖ | residential 30% of site; non-residential 10%; mixed with dwelling → 30% | "(๑) อาคารที่อยู่อาศัยต้องมีที่ว่างไม่น้อยกว่าร้อยละ ๓๐ ของพื้นที่ดินที่ใช้เป็นที่ตั้งอาคาร (๒) ... ร้อยละ ๑๐" | yes |
+| **MR 33 ข้อ ๗** | regulations.md F13 said "floors below ground may not be used for dwelling" | Both sources: "อาคารสูงหรืออาคารขนาดใหญ่พิเศษที่มีพื้นของอาคารที่ต่ำกว่าระดับพื้นดินต้องมีระบบระบายอากาศ กับระบบบำบัดน้ำเสีย และการระบายน้ำทิ้ง..." = below-ground floors need their own ventilation and waste-water systems | **F13's ข้อ ๗ statement is wrong**; it is not in either text. Remove "no dwelling below ground" from the tool (or source it elsewhere). |
+| MR 55 ข้อ ๓๓ | (1) residential 30% of largest floor; (2) non-residential 10% | "(๑) ... ๓๐ ใน ๑๐๐ ส่วนของพื้นที่ชั้นใดชั้นหนึ่งที่มากที่สุดของอาคาร (๒) ... ๑๐ ใน ๑๐๐ ส่วน..." | yes |
+| MR 55 ข้อ ๔๑ | < 6 m road: 3 m from centre; > 2 storeys/8 m: < 10 m road 6 m from centre; 10-20 m road W/10 from boundary; > 20 m road 2 m | same numbers; list of covered buildings reads "อาคารที่สูงเกินสองชั้นหรือเกิน ๘ เมตร ห้องแถว ตึกแถว บ้านแถว อาคารพาณิชย์ โรงงาน อาคารสาธารณะ ป้าย ... หรือคลังสินค้า" | yes (Longdo also lists บ้านแถว; no number differs) |
+| MR 55 ข้อ ๔๔ | ≤ 2 × horizontal distance to the far side of the nearest road; height to highest part (gable: top of top-floor wall); MR 68 ¶3 on rooftop structures | first two paragraphs identical; **no ¶3** | numbers match; Longdo's "latest update" predates MR 68 (2563), so ¶3 and new ข้อ ๕๑ rest on ASA only |
+| MR 55 ข้อ ๔๕ | two parallel unequal roads ≤ 60 m apart, frontage on wider ≤ 60 m → measure to wider road | "ไม่เกิน ๖๐ เมตร และส่วนกว้างของอาคารตามแนวถนนสาธารณะที่กว้างกว่าไม่เกิน ๖๐ เมตร" | yes |
+| MR 55 ข้อ ๔๖ | corner: wider road; length on narrower ≤ 60 m | "...ความยาวของอาคารตามแนวถนนสาธารณะที่แคบกว่าต้องไม่เกิน ๖๐ เมตร สำหรับอาคารซึ่งเป็นห้องแถวหรือตึกแถว ... ไม่เกิน ๑๕ เมตร" | yes (+ 15 m for row/shophouses, not in regulations.md) |
+| MR 55 ข้อ ๕๐ | openings: ≤ 9 m → 2 m; 9-23 m → 3 m; blank wall ≥ 0.5 m or on boundary ≤ 15 m with consent | same, plus "ดาดฟ้าของอาคารด้านนั้นให้ทำผนังทึบสูงจากดาดฟ้าไม่น้อยกว่า ๑.๘๐ เมตร" | yes (+1.80 m parapet detail) |
+| BKK ข้อ ๔๙ | 2× rule; ≥ 80 m road within 100 m with ≥ 12 m access → widest road | "...ห่างไม่เกิน ๑๐๐ เมตร จากถนนสาธารณะที่กว้างไม่น้อยกว่า ๘๐ เมตร และมีทางเข้าออก ... กว้างไม่น้อยกว่า ๑๒ เมตร" | yes |
+| BKK ข้อ ๕๐ | < 6 m road 3 m from centre; same 6 m / W/10 / 2 m bands; exemption residential ≤ 3 storeys or ≤ 10 m and ≤ 1,000 sq m | identical | yes |
+| BKK ข้อ ๕๒ | (1) 30% of plot; (2) 10%; (3) 6/12 m; (6) 6/12 m, 1/6 perimeter, 6 m road, 5 m clear | identical (full text in 7a) | yes |
+| BKK ข้อ ๕๓ | > 1/8 perimeter, ≤ 20 m | "มากกว่า ๑ ใน ๘ ... ไม่เกิน ๒๐ เมตร" | yes |
+| BKK ข้อ ๕๔ | ≤ 2nd storey or ≤ 9 m: 2 m; 3rd+ or > 9 m: 3 m | identical | yes |
+| BKK ข้อ ๕๕ | ≤ 15 m: 1 m (houses ≤ 300 sq m exempt); > 15 m: 2 m; not shared except with HR/XL | identical | yes |
+
+**No number differs between the two sources.** Differences found: (1) MR 33 ข้อ ๗ was misreported in regulations.md; (2) Longdo's MR 55 lacks the MR 68 (2563) additions, so ข้อ ๔๔ ¶3 and ข้อ ๕๑ are single-sourced (ASA); (3) MR 69 (2564), per ASA's footnotes, amends MR 33's chapter 2 title and ข้อ ๒๘, ๒๙/๑-๒๙/๒, ๔๓, ๔๔, ๔๔/๑ (building systems), not ข้อ ๑-๖.
+
+**Amendments to the Bangkok ordinance 2544:** none found. Longdo shows no amendment of it in its list of 15 BMA ordinances; ASA's catalogue lists none; the BMA repeal ordinance 2566 (read in the legal text, 3b) does not touch it; one Thai search for "(ฉบับที่ ๒)" found nothing. "None found", not "none exist".
+
+---
+
+# Summary (one page)
+
+**1. Second building type.** In ย.10 an office's FAR (8) and OSR (4%) match a condo's. The plan bans offices over 10,000 sq m of operating area unless the road is ≥ 12 m or a station platform is ≤ 500 m away (ข้อ ๑๗ (๑๐), legal text). Building law gives an office 10% open space instead of 30% (MR 33 ข้อ ๖, MR 55 ข้อ ๓๓, BKK ข้อ ๕๒) and 1 parking space per 60 sq m.
+*Tool:* add **Office** as the second type. Show the size/road/station gate as a pass/fail line (the test point is about 545 m from Phrom Phong's station point, so the result flips there). Switch the open-space floor to 10%; it only binds below FAR 7.5. Switch parking to 1 per 60 sq m. Hotels (> 80 rooms) and retail (> 5,000 sq m) are not modelled.
+
+**2. Parking in FAR.** The plan counts the floor area of "every storey of every building". Its only parking exemption is for bonus public parking (ข้อ ๕๔). MR 33 counts usable floors and balconies and excludes the open roof deck. No BMA or practitioner source states the rule outright.
+*Tool:* count parking, basement, plant floors and balconies in FAR, and leave out the open roof deck. Report sellable area and parking area separately. Mark the rule as "reading, not ruling".
+
+**3. Area limits.** On the BMA server, ย.10-4 meets planned road widenings **ข๓๘ (Soi 39) and ข๔๑ (Soi 49 to Thong Lo), both 16 m**, the ล.๓ Saen Saep bank strip, and two BMA ordinance areas. No ล.๒ roadside strip applies in the plan in force. The server has no height, aviation or conservation layer. The retail ordinance's area 3 (2005, read on Longdo) blocks everyday-goods stores of 300 sq m or more unless they sit on a 30 m road with a 50 m front space. No height rule was found for Watthana or Khlong Toei.
+*Tool:* on ข๓๘/ข๔๑ plots, measure setbacks and the fire lane from the planned 16 m line (MR 33 ข้อ ๓ ¶3; plan ข้อ ๓๖). Apply the ล.๓ strip on canal plots. Show "no area-specific height limit found" and list where we looked. Flag supermarket-type tenancies of 300 sq m or more.
+
+**4. Licence.** None of the BMA services carries a licence or terms field; they name only the department. data.bangkok.go.th did not respond and data.go.th returned 403, both twice. gdcatalog holds no BMA buildings, roads or zoning. A data.go.th snippet shows the planning layer as "License not specified".
+*Tool:* ship only geometry, height and road width. Credit the BMA City Planning and Urban Development Department, keep the rebuild script, and say in the one-pager that no licence is published. OSM (ODbL) is the fallback.
+
+**5. Second source.** Longdo Law's republication of the Krisdika text matches ASA on every number in MR 33 ข้อ ๑-๖, MR 55 ข้อ ๓๓, ๔๑, ๔๔-๔๖, ๕๐ and BKK ข้อ ๔๙-๕๕. **One error in regulations.md:** MR 33 ข้อ ๗ is about basement ventilation and waste water, not a ban on dwellings. The MR 68 extras (ข้อ ๔๔ ¶3, ข้อ ๕๑) appear in ASA only. No amendment to the BKK ordinance 2544 was found.
+*Tool:* drop the "no dwelling below ground" check. Keep every number as it is. Cite the clauses.
+
+**6. Existing tools.** Archistar, TestFit, Giraffe, Forma+Zoneomics and Deepblocks pair a rules panel, a live metrics strip and a 3D massing. The Thai tools found (DPT map, LandsMaps, Landuse Plan app) stop at the zone colour. No Bangkok FAR/OSR envelope tool was found.
+*Tool:* borrow five things: the rules panel with clause numbers, a live number strip, a pass/fail line with its reason, the envelope shown apart from the remaining GFA, and overrides marked "user-entered". Avoid three things: stopping at the zone colour, fiddly plot entry, and numbers without a source.
+
+**7a. BKK ข้อ ๕๒/๕๓.** 52(3)/(6) cover only buildings **not** on a public way, so ข้อ ๕๓ binds **every building on a public way**, including high-rise and extra-large condos; the text makes no exception. Two sources agree on the text.
+*Tool:* for road plots, check road-facing length > perimeter/8 and that face ≤ 20 m from the road. For back plots, apply 52(6): 12 m front space, ≥ 1/6 of the perimeter, a 6 m access road.
+
+**7b. Fire lane.** An uncovered fire lane is open space by definition. MR 33 ข้อ ๓ lets it sit in a roadside no-build strip, and nothing bars it from the 6 m setback of ข้อ ๔. No ruling was found on whether grass-block counts toward the 50% permeable planted share.
+*Tool:* draw the lane in the 6 m ring and count it as open space but **not** as planted area. Consequence: on the worked plot the 6 m ring is nearly all fire lane. The ≥ 256 sq m planted share then needs ground beyond the ring, so the footprint shrinks by about that much, or the design needs grass-block, which is unconfirmed. Make this a checklist line.
+
+**Not done or weak:** the Royal Gazette (403), data.bangkok.go.th and data.go.th (no response or 403); airport obstacle surfaces; BMA permit practice on parking-in-FAR and grass-block; national parking MR 7/41; the Hotel Act regulation. Findings taken only from search snippets are labelled "snippet" or "not verified".

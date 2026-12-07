@@ -100,7 +100,7 @@ Confidence labels:
 - R-HR-SETBACK, ข้อ ๔ (MR 50): "ส่วนที่เป็นขอบเขตนอกสุดของอาคารสูงหรืออาคารขนาดใหญ่พิเศษไม่ว่าจะอยู่ในระดับเหนือพื้นดินหรือต่ำกว่าระดับพื้นดินต้องห่างจากเขตที่ดินของผู้อื่นหรือถนนสาธารณะไม่น้อยกว่า 6.00 เมตร ทั้งนี้ ไม่รวมถึงส่วนที่เป็นฐานรากของอาคาร" = the outermost edge of a high-rise / extra-large building, above or below ground, must be ≥ 6.00 m from neighbouring land and from public roads (foundations excepted).
 - R-FAR10, ข้อ ๕ (MR 50): FAR of all buildings on the site ≤ 10:1 for high-rise / extra-large buildings.
 - R-OPEN-HR, ข้อ ๖ (MR 50): "(1) อาคารที่อยู่อาศัยต้องมีที่ว่างไม่น้อยกว่าร้อยละ 30 ของพื้นที่ดินที่ใช้เป็นที่ตั้งอาคาร" = residential high-rise / extra-large: open space ≥ 30% of the SITE area (non-residential 10%; mixed with condo → 30%).
-- ข้อ ๗: floors below ground may not be used for dwelling.
+- ข้อ ๗: CORRECTED 7 Dec after a second-source check (research/risk-checks.md, check 5): this clause is about ventilation and waste-water systems for floors below ground. It does not ban dwellings below ground, as an earlier version of this line said. The rule B-BASEMENT below is withdrawn.
 
 ### F14. Bangkok Building Control Ordinance B.E. 2544 (ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. ๒๕๔๔). V-secondary (ASA typeset copy, read as page images: https://download.asa.or.th/03media/04law/cba/bb/bb44-03.pdf ; Gazette original not fetched). Later amendments to this ordinance NOT checked (see section 5).
 - ข้อ ๕ (๑๑๐) "อาคารสูง": same 23 m definition as MR 33, measured ground to roof-deck floor.

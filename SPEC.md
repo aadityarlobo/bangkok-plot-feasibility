@@ -266,6 +266,24 @@ Local flat projection using the WGS84 ellipsoid's two radii of curvature at the 
 
 **M. Extra fixed tests**: design A's floor table on the worked example after F and D; a dented frontage; a split 13 m frontage; the 2.8 m floor-height side setback; projected area against a known polygon; a corner plot; a canal-side plot.
 
+## 16. Amendments after the risk checks (these override anything above, including section 15)
+
+Source: `research/risk-checks.md`, seven checks.
+
+1. **Office is the second building type** (verified in the legal text). Same floor area ratio (8) and open space ratio (4%) as a condominium. Differences:
+   - Use condition: an office over 10,000 sq m is allowed only on a road at least 12 m wide (frontage chain at least 12 m on it) or within 500 m of a rail station platform (plan clause 17(10), 36, 37). We hold station points, not platform edges, so the row shows the measured distance and says "measured to the station point"; between 450 and 550 m it is marked "close to the limit, check on site".
+   - Open space: 10% of the plot and 10% of the largest floor, in place of 30%.
+   - Parking: 1 space per 60 sq m.
+   - Units and average unit size do not apply; sellable becomes lettable.
+2. **Planned road widenings.** Two cross the zone, both to 16 m: ข๓๘ along Sukhumvit Soi 39 and ข๔๑ from Soi 49 toward Thong Lo. A road edge carries an optional planned width, pre-filled for those two roads by name and editable. Where the planned width exceeds the existing width W, the road setback line and the fire lane are measured from the planned line: every road-edge setback grows by (planned − W) / 2. The 10 m and 18 m frontage tests and the height slope keep the existing width (the cautious reading; logged as a judgment call). The rules list shows the planned line as its own row.
+3. **Facade rule applies to every building on a public road, towers included** (Bangkok ordinance clauses 52 and 53, read in full). It is a pass/fail row: the road-facing line is longer than 1/8 of the ground plate's perimeter and no more than 20 m from the road. Designs satisfy it by construction: design B becomes a tower on a podium whenever its constant plate would start more than 20 m from the road (the podium is the lowest slices, as few floors as needed, reaching forward to the setback line).
+4. **A plot with no road edge** stays refused; the message says back plots follow a different rule (clause 52(6)) that this tool does not cover.
+5. **Fire lane**: counts as open space, does not count as planted by default; the switch stays. Confirmed that the lane may sit inside the 6 m setback ring.
+6. **Parking counts toward floor area by default**, labelled "our reading, no ruling found". Basements, plant floors and balconies count; the open roof deck does not.
+7. **The "no dwelling below ground" rule is withdrawn.** The second source showed that clause is about ventilation and drainage.
+8. **Informative rows, no pass or fail**: no area-specific height limit found for this zone, with the list of places searched; the 2005 retail ordinance covers the zone (not modelled); hotels and retail are not modelled.
+9. **Data licence**: none is published for the city data. The app ships building outlines, heights and road widths only, credits the department, keeps the fetch script, and says so in the Sources panel.
+
 ## 14. Judgment calls log
 
 Kept in `DECISIONS.md` as they are made: the call, the reason, the source.
