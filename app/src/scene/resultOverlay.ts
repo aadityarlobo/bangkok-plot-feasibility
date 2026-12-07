@@ -9,29 +9,44 @@ import { fmt1, fmt2, fmtInt } from '../engine/round';
 import { plainText, type MapFamily } from '../ui/view/model';
 import { insetMulti, outlineAt, stackEdges, type P3, type Segment } from './geometry';
 import type { SceneLabel } from './overlay3d';
-import { floorGap, levelSpan, PLATE_INSET } from './resultSolids';
+import { COMPARE_INSET, levelSpan, PLATE_INSET } from './resultSolids';
 
 const areaText = (n: number): string => `${fmtInt(n)} sq m`;
 
-/** The crisp outline of the allowed space: the edges of each slice step. */
+/** Corners turning less than this, degrees, get no upright line (points along a nearly straight edge). */
+export const CORNER_TURN = 12;
+
+/**
+ * The crisp outline of the allowed space: the outline of every level where the shape changes, the
+ * uprights at its corners, so the stepped or sloped face toward the road reads as steps.
+ */
 export function envelopeEdges(track: TrackResult | null): Segment[] {
   if (!track || !track.allowed) return [];
-  return stackEdges(track.slices);
+  return stackEdges(track.slices, CORNER_TURN);
 }
 
-/** A darker line round the top of every plate, so storeys can be counted. */
-export function plateEdges(design: Design | null): Segment[] {
+/** A line round the ceiling of every storey, so storeys can be counted from any side. */
+export function plateEdges(design: Design | null, inset = PLATE_INSET): Segment[] {
   if (!design || !design.available) return [];
-  return design.floors.flatMap((f) => {
-    const plate = insetMulti(f.polygons, PLATE_INSET);
-    return [...outlineAt(plate, f.top - floorGap(f.base, f.top)), ...outlineAt(plate, f.base)];
-  });
+  return design.floors.flatMap((f) => outlineAt(insetMulti(f.polygons, inset), f.top));
 }
 
-/** The selected design's silhouette: the outline of its stack of plates, uprights included. */
-export function designOutline(design: Design | null): Segment[] {
+/** A design's silhouette: the outline of its stack of plates, uprights at its corners. */
+export function designOutline(design: Design | null, inset = PLATE_INSET): Segment[] {
   if (!design || !design.available) return [];
-  return stackEdges(design.floors.map((f) => ({ polygons: insetMulti(f.polygons, PLATE_INSET), base: f.base, top: f.top - floorGap(f.base, f.top) })));
+  return stackEdges(
+    design.floors.map((f) => ({ polygons: insetMulti(f.polygons, inset), base: f.base, top: f.top })),
+    CORNER_TURN,
+  );
+}
+
+/** A design's letter, above the middle of its top floor (and its roof element). */
+export function designTag(design: Design | null, tone: 'tag' | 'tag-compare'): SceneLabel | null {
+  if (!design || !design.available || !design.floors.length) return null;
+  const top = design.floors[design.floors.length - 1];
+  const at = centreOf(top.polygons);
+  const z = Math.max(top.top, design.heights?.withRoof.value ?? design.height.withRoof);
+  return at ? { at: [at[0], at[1], z + 1.5], text: design.id, tone } : null;
 }
 
 /** Height at which plan outlines are drawn in the 2D view, just above the ground slabs, m. */
@@ -53,10 +68,9 @@ export function planOutlines(levels: readonly { polygons: readonly LngLat[][][] 
   return out;
 }
 
-/** A second design as an outline beside the selected one, for compare. */
+/** The compared design's silhouette, drawn on its translucent plates. */
 export function compareEdges(design: Design | null): Segment[] {
-  if (!design || !design.available) return [];
-  return stackEdges(design.floors);
+  return designOutline(design, COMPARE_INSET);
 }
 
 // ---------------------------------------------------------------- failures
@@ -161,19 +175,24 @@ export function openLabels(design: Design | null): SceneLabel[] {
   return [{ at: [at[0], at[1], 0.8], text: `Open ground ${areaText(provided)}, ${areaText(required)} required`, tone: 'open' }];
 }
 
-/** The cap level and what lies above it. */
+/**
+ * The cap level and what lies above it. The cap label also gives how much floor the allowed space could
+ * hold (the sum of the engine's slice areas), so the share the cap leaves unused can be read off.
+ */
 export function areaLabels(track: TrackResult | null, attr: Attribution | null, design: Design | null, floorHeight: number): SceneLabel[] {
   if (!track || !track.allowed) return [];
   const out: SceneLabel[] = [];
   const cap = track.capLevel;
   const slice = cap ? track.slices.find((s) => s.level === cap.level) : undefined;
   const at = slice ? centreOf(slice.polygons) : centreOf(design?.floors[0]?.polygons ?? []);
-  if (cap && at) out.push({ at: [at[0], at[1], cap.height + 1], text: `Floor area cap ${areaText(track.cap)}, reached at floor ${fmtInt(cap.level)}`, tone: 'area' });
-  if (!cap && at && design) out.push({ at: [at[0], at[1], design.height.roofDeck + 2], text: `Floor area cap ${areaText(track.cap)} not reached`, tone: 'area' });
+  const holds = track.slices.reduce((s, x) => s + x.area, 0);
+  const room = `the allowed space holds ${areaText(holds)}`;
+  if (cap && at) out.push({ at: [at[0], at[1], cap.height + 1], text: `Floor area cap ${areaText(track.cap)}, reached at floor ${fmtInt(cap.level)}; ${room}`, tone: 'area' });
+  if (!cap && at && design) out.push({ at: [at[0], at[1], design.height.roofDeck + 2], text: `Floor area cap ${areaText(track.cap)} not reached; ${room}`, tone: 'area' });
   const lost = (attr?.area ?? []).filter((r) => r.polygons.length);
   if (lost.length && at) {
     const top = Math.max(...lost.map((r) => levelSpan(r, track, floorHeight).top));
-    out.push({ at: [at[0], at[1], top + 2], text: `${lost.length === 1 ? '1 floor' : `${fmtInt(lost.length)} floors`} over the cap, lost`, tone: 'area' });
+    out.push({ at: [at[0], at[1], top + 2], text: `${lost.length === 1 ? '1 floor' : `${fmtInt(lost.length)} floors`} of it over the cap, unused`, tone: 'area' });
   }
   return out;
 }
