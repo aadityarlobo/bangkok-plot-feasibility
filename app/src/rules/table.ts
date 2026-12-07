@@ -32,7 +32,10 @@ export const RULES = {
     id: 'Z-USE-OFFICE',
     family: 'use',
     label: 'Office over 10,000 sq m: road or station',
-    statement: 'An office with more than 10,000 sq m of operating area is allowed only on a public road at least 12 m wide (frontage at least 12 m) or within 500 m of a rail station platform.',
+    statement:
+      'An office with more than 10,000 sq m of operating area is allowed only within 500 m of a rail station platform, or on a public road at least 12 m wide with at least 12 m of frontage. ' +
+      'On the road route two more conditions apply. The road must stay at least 12 m wide all the way to where it joins another public road, and that road must be at least 12 m wide on one side and 8 m on the other. ' +
+      'The plot must also be within 200 m of that road. We have no data to test these two, so they are assumed, not verified.',
     source: {
       document: PLAN,
       clause: 'clause 17(10), with clauses 36(2) and 37',
@@ -41,7 +44,7 @@ export const RULES = {
       url: URL_PLAN,
     },
     verification: 'legal text',
-    params: { areaThreshold: 10000, minRoadWidth: 12, minFrontage: 12, stationRadius: 500 },
+    params: { areaThreshold: 10000, minRoadWidth: 12, minFrontage: 12, stationRadius: 500, joinRoadWidth: 12, joinRoadOtherSide: 8, joinReach: 200 },
   },
   'Z-STATION': {
     id: 'Z-STATION',
@@ -184,6 +187,40 @@ export const RULES = {
     verification: 'legal text, two sources',
     params: { maxFar: 10 },
   },
+  'B-BASEMENT': {
+    id: 'B-BASEMENT',
+    family: 'use',
+    label: 'No dwellings below ground',
+    statement:
+      'In a high-rise or extra-large building, floors below ground need their own ventilation and waste-water systems, separate from the floors above. ' +
+      'Those floors may not be used as dwellings. The tool places no dwellings below ground, so no number changes.',
+    source: {
+      document: MR33,
+      clause: 'clause 7, paragraphs 1 and 2',
+      thai: 'พื้นของอาคารที่ต่ำกว่าระดับพื้นดินตามวรรคหนึ่ง ห้ามใช้เป็นที่อยู่อาศัย',
+      english: 'The floors below ground level under paragraph one may not be used as dwellings.',
+      url: URL_MR33,
+    },
+    verification: 'legal text',
+    params: {},
+  },
+  'B-ACCESS': {
+    id: 'B-ACCESS',
+    family: 'frontage',
+    label: 'Fire access strip to the building',
+    statement:
+      'The 12.00 m frontage of a high-rise or extra-large building must stay at least 12.00 m wide all the way from the road to the building, kept clear for fire engines. ' +
+      'This matters for a plot that reaches the road through a narrow neck. The tool tests the frontage length, not the width behind it, so check this on the drawing.',
+    source: {
+      document: MR33,
+      clause: 'clause 2 paragraph 3',
+      thai: 'ต้องมีความกว้างไม่น้อยกว่า 12.00 เมตร ยาวต่อเนื่องกันโดยตลอดจนถึงบริเวณที่ตั้งของอาคาร',
+      english: 'Must be at least 12.00 m wide, continuous all the way to where the building stands, and kept clear for fire engines.',
+      url: URL_MR33,
+    },
+    verification: 'legal text, two sources',
+    params: { minWidth: 12 },
+  },
   'B-OPEN-HR': {
     id: 'B-OPEN-HR',
     family: 'open',
@@ -215,7 +252,9 @@ export const RULES = {
     id: 'B-SB-ROAD',
     family: 'setback',
     label: 'Road setback by road width',
-    statement: 'A building over 2 storeys or 8 m: road under 10 m wide, 6 m from the centre line; 10 to 20 m, a tenth of the width from the road line; over 20 m, 2 m. Any building on a road under 6 m: 3 m from the centre line.',
+    statement:
+      'A building over 2 storeys or 8 m: road under 10 m wide, 6 m from the centre line; 10 to 20 m, a tenth of the width from the road line; over 20 m, 2 m. Any building on a road under 6 m: 3 m from the centre line. ' +
+      'The Bangkok ordinance exempts a dwelling of up to 3 storeys or 10 m with up to 1,000 sq m of floor area, but the national rule still applies above 2 storeys or 8 m, so the tool applies it.',
     source: { document: `${MR55}; ${BKK}`, clause: 'MR 55 clause 41; BKK clause 50', thai: 'ให้ร่นแนวอาคารห่างจากเขตถนนสาธารณะอย่างน้อย ๑ ใน ๑๐ ของความกว้างของถนนสาธารณะ', english: 'Set the building line back from the public road line by at least one tenth of the road width.', url: URL_MR55 },
     verification: 'legal text, two sources',
     params: {
@@ -261,10 +300,10 @@ export const RULES = {
     id: 'B-WATER',
     family: 'setback',
     label: 'Waterway setback',
-    statement: 'A building is set back from a public waterway: 3 m if it is under 10 m wide, 6 m if wider.',
-    source: { document: MR55, clause: 'clause 42', thai: null, english: 'Waterway under 10 m wide: at least 3 m; 10 m or wider: at least 6 m.', url: URL_MR55 },
+    statement: 'A building is set back from a public waterway: 3 m if it is under 10 m wide, 6 m if wider. From a lake or the sea it is 12 m. The tool treats every waterway edge as a canal or river and does not model a lake or the sea.',
+    source: { document: MR55, clause: 'clause 42', thai: null, english: 'Waterway under 10 m wide: at least 3 m; 10 m or wider: at least 6 m; lake or sea: at least 12 m.', url: URL_MR55 },
     verification: 'legal text',
-    params: { narrowWidth: 10, narrowDistance: 3, wideDistance: 6 },
+    params: { narrowWidth: 10, narrowDistance: 3, wideDistance: 6, lakeOrSeaDistance: 12 },
   },
   'B-CORNER': {
     id: 'B-CORNER',
@@ -339,10 +378,23 @@ export const RULES = {
     id: 'P-PARK',
     family: 'parking',
     label: 'Parking',
-    statement: 'Condominium: one space per unit of 60 sq m or more; a large building takes the greater of that and one space per 120 sq m. Office: one space per 60 sq m. Shown as a minimum.',
+    statement:
+      'Condominium: one space per unit of 60 sq m or more; a large building takes the greater of that and one space per 120 sq m. Office: one space per 60 sq m. Shown as a minimum. ' +
+      'The office count applies once office rooms reach 300 sq m in total, and the ordinance leaves out toilets, lifts, vaults and unused archive rooms; the tool counts all floor area, which errs on the side of more parking.',
     source: { document: BKK, clause: 'clauses 83(3), 83(6), 84(3), 84(6), 84(16), 85', thai: 'อาคารอยู่อาศัยรวมหรืออาคารชุด ให้มีที่จอดรถ 1 คันต่อ 1 ห้องชุด', english: 'A condominium shall have 1 parking space per unit.', url: URL_BKK },
     verification: 'secondary copy',
-    params: {},
+    params: { officeRoomsThreshold: 300 },
+  },
+  'B-REAR-WALK': {
+    id: 'B-REAR-WALK',
+    family: 'setback',
+    label: 'Rear walkway, commercial buildings',
+    statement:
+      'A commercial building needs an uncovered walkway at least 2 m wide behind it, kept free of anything that blocks it. ' +
+      'Whether an office counts as a commercial building under this ordinance was not checked. Every design here keeps at least 2 m clear from each neighbour edge, so it would be met.',
+    source: { document: BKK, clause: 'clause 52(7)', thai: 'จะต้องมีที่ว่างโดยปราศจากสิ่งปกคลุมเป็นทางเดินหลังอาคารได้ถึงกัน กว้างไม่น้อยกว่า 2 เมตร', english: 'Must have uncovered open space as a walkway behind the building, linking through, at least 2 m wide.', url: URL_BKK },
+    verification: 'secondary copy',
+    params: { width: 2 },
   },
   'N-AREA-HEIGHT': {
     id: 'N-AREA-HEIGHT',

@@ -35,8 +35,27 @@ describe('rule table', () => {
     }
   });
 
-  it('the withdrawn basement rule is not in the table (risk-checks.md check 5)', () => {
-    expect(Object.keys(RULES)).not.toContain('B-BASEMENT');
+  it('the basement rule is back in the table: MR 33 clause 7, both paragraphs, for information (restored 8 Dec)', () => {
+    const r = RULES['B-BASEMENT'];
+    expect(r.source.document).toBe(RULES['B-FIRE'].source.document);
+    expect(r.source.url).toBe(RULES['B-FIRE'].source.url);
+    expect(r.source.clause).toMatch(/clause 7/);
+    expect(r.source.thai).toBe('พื้นของอาคารที่ต่ำกว่าระดับพื้นดินตามวรรคหนึ่ง ห้ามใช้เป็นที่อยู่อาศัย');
+    expect(r.verification).toBe('legal text');
+    expect(r.statement).toMatch(/ventilation and waste-water/);
+    expect(r.statement).toMatch(/may not be used as dwellings/);
+  });
+
+  it('the office road route carries both conditions of plan clause 36(2)', () => {
+    const r = RULES['Z-USE-OFFICE'];
+    expect(r.statement).toMatch(/at least 12 m wide all the way to where it joins another public road/);
+    expect(r.statement).toMatch(/12 m wide on one side and 8 m on the other/);
+    expect(r.statement).toMatch(/within 200 m/);
+    expect(r.params).toMatchObject({ joinRoadWidth: 12, joinRoadOtherSide: 8, joinReach: 200 });
+  });
+
+  it('user-visible text in the table has no em dash', () => {
+    for (const [, r] of rows) for (const s of [r.label, r.statement, r.source.english]) expect(s).not.toMatch(/—/);
   });
 
   it('numbers matched in two sources are marked so; the MR 33 to BKK numbers checked in check 5', () => {

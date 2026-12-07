@@ -11,7 +11,7 @@
 import { MODEL, RULES } from '../rules';
 import { polylineBufferParts } from './buffer';
 import { difference, intersect, union } from './clipper';
-import { add, bboxOf, clipRingHalfPlane, dot, extentAlong, mpolySegs, mul, pointInPoly, pointSegDist, polySegs, ringSignedArea, segSetDist, sub } from './geom';
+import { add, bboxOf, clipRingHalfPlane, dot, extentAlong, mpolySegs, mul, pointInPoly, pointSegDist, polyArea, polySegs, ringSignedArea, segSetDist, sub } from './geom';
 import type { MPoly, Poly, Pt, Ring, Seg } from './geom';
 import { SLOPE_FACTOR, roadsMeetAtCorner } from './plotctx';
 import type { PlotCtx, Road } from './plotctx';
@@ -132,6 +132,25 @@ function removal(hm: HeightModel, t: number): MPoly {
 /** Shortest distance from m to any far boundary in the model. */
 export function fbDistance(segs: Seg[], hm: HeightModel): number {
   return Math.min(...hm.parts.map((p) => segSetDist(segs, fbSegs(p.road))));
+}
+
+/**
+ * Shortest distance from a plate to the far boundary of the road that governs each of its points: the plate's
+ * lowest allowed height is SLOPE_FACTOR times this. With one governing road it equals fbDistance; where each
+ * point follows its nearest road, each part of the plate is measured to its own road only (the far side of a
+ * narrow road does not limit the part of the plate that the wide road governs).
+ */
+export function governingDistance(plate: Poly, hm: HeightModel): number {
+  if (hm.mode !== 'nearest') return fbDistance(polySegs(plate), hm);
+  let best = Infinity;
+  for (const p of hm.parts) {
+    if (!p.cell) continue;
+    // A plate cut along the line between two roads' regions leaves slivers of no area in the other region;
+    // they are ignored, as the slope check ignores less than its area tolerance above the slope.
+    const piece = intersect([plate], p.cell).filter((q) => polyArea(q) >= MODEL.slopeAreaTolerance);
+    if (piece.length) best = Math.min(best, segSetDist(mpolySegs(piece), fbSegs(p.road)));
+  }
+  return Number.isFinite(best) ? best : fbDistance(polySegs(plate), hm);
 }
 
 /** Distance from a plate (or set of pieces) to the model's far boundaries, measured once per object and model. */

@@ -9,7 +9,7 @@ import type { Cap, Env } from './env';
 import { capForClass } from './env';
 import { clipConvex, mpolyArea, pointInPoly, pointSegDist, polyArea, polySegs, ringSignedArea, segSetDist } from './geom';
 import type { MPoly, Poly, Ring } from './geom';
-import { fbDistance, slopeExcess } from './height';
+import { governingDistance, slopeExcess } from './height';
 import type { HeightModel } from './height';
 import { classify, facade, laneBand, laneClearance, openBasis, requiredOpen } from './measure';
 import { cornerSplays, lowriseSetbacks, setbackSegments, towerSetbacks } from './setbacks';
@@ -128,6 +128,8 @@ function parking(env: Env, gfa: number): { spaces: number; area: number; units: 
 /** Plain words for the height a stack ending names. */
 function endWords(end: NonNullable<Stop['end']>, floors: number): string {
   const n = `${floors} floor${floors === 1 ? '' : 's'}`;
+  // B keeps one plate on every floor: a taller tower needs a plate cut back further by the slope, so it holds less.
+  if (end.end === 'slope' && end.constantPlate) return `the height slope stops the building at ${n}: a taller straight tower would need a smaller plate on every floor and hold less`;
   if (end.end === 'slope') return `the height slope stops the building at ${n}`;
   if (end.end === 'lowriseCeiling') return `the low-rise limit of ${HR.heightThreshold} m stops the building at ${n}`;
   return `a taller low-rise building would need wider setbacks and hold less, so it stops at ${n}`;
@@ -136,6 +138,7 @@ function endWords(end: NonNullable<Stop['end']>, floors: number): string {
 /** The same ending in a few words, for a card. */
 function endShort(end: NonNullable<Stop['end']>, floors: number): string {
   const n = `${floors} floor${floors === 1 ? '' : 's'}`;
+  if (end.end === 'slope' && end.constantPlate) return `Height slope sets plate and height`;
   if (end.end === 'slope') return `Height slope stops it at ${n}`;
   if (end.end === 'lowriseCeiling') return `Stops below the ${HR.heightThreshold} m low-rise height`;
   return `Wider setbacks would hold less`;
@@ -175,7 +178,10 @@ function limitOf(env: Env, s: Stop, cap: Cap, gfa: number, floors: number, groun
           : cap.kind === 'lowriseCeiling'
             ? `The low-rise limit of ${fmtArea(cap.disp)} is reached: from ${fmtArea(cap.disp + 1)} the building is extra-large and follows the tower rules.`
             : `The floor area cap of ${fmtArea(cap.disp)} is reached at ${floors} floor${floors === 1 ? '' : 's'}.`;
-    return { kind: cap.kind, ruleId: cap.ruleId, sentence, short: capShort(cap), unusedArea };
+    // The cap is met on exact areas; each floor is then shown to the nearest sq m, so the shown floors can add up
+    // to a few sq m less than the cap. Say so, rather than show a total that looks short of the cap it claims.
+    const rounded = gfa < cap.disp ? ` Each floor is shown to the nearest sq m, so the floors add up to ${fmtArea(gfa)}.` : '';
+    return { kind: cap.kind, ruleId: cap.ruleId, sentence: sentence + rounded, short: capShort(cap), unusedArea };
   }
   if (s.trim) {
     const what =
@@ -237,7 +243,19 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
   const use = env.officeUse;
   if (use.applies) {
     const over = gfaDisp > use.threshold;
-    checklist.push(row(env.type.useRuleId, 'Use: office size', `Above ${fmtArea(use.threshold)}: road ≥ ${RULES['Z-USE-OFFICE'].params.minRoadWidth} m or station ≤ ${RULES['Z-USE-OFFICE'].params.stationRadius} m`, `${fmtArea(gfaDisp)}; ${use.text}`, over ? use.ok : true, use.nearLimit ? 'Station distance is close to the limit: check on site.' : ''));
+    checklist.push(row(env.type.useRuleId, 'Use: office size', `Above ${fmtArea(use.threshold)}: road ≥ ${OFFICE.minRoadWidth} m or station ≤ ${OFFICE.stationRadius} m`, `${fmtArea(gfaDisp)}; ${use.text}`, over ? use.ok : true, use.nearLimit ? 'Station distance is close to the limit: check on site.' : ''));
+    // Plan clause 36(2): the road route also needs the road to continue at width to another road, within reach of it.
+    if (over && use.roadOk && !use.stationOk) {
+      checklist.push(
+        row(
+          env.type.useRuleId,
+          `Road stays ${OFFICE.joinRoadWidth} m wide to another public road`,
+          `Joins a road at least ${OFFICE.joinRoadWidth} m wide on one side and ${OFFICE.joinRoadOtherSide} m on the other, within ${OFFICE.joinReach} m of the plot`,
+          'Assumed, not verified',
+          null,
+        ),
+      );
+    }
   } else {
     checklist.push(row(env.type.useRuleId, 'Use: zone ย.10', `${env.type.label} allowed`, 'Allowed at any size', true));
   }
@@ -263,7 +281,12 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
   });
   // Fails only when a floor is measurably over the slope: more than the tolerance high and over a visible area.
   const slopeOk = worstSlope.height <= MODEL.geometryTolerance || worstSlope.area < MODEL.slopeAreaTolerance;
-  const topLimit = ground ? SLOPE_FACTOR * fbDistance(polySegs(floors[m - 1]), d.hm) : 0;
+  const measured = ground ? SLOPE_FACTOR * governingDistance(floors[m - 1], d.hm) : 0;
+  // Where a floor edge runs along the line between two roads' regions, a point on that line belongs to both and
+  // the more generous road governs it; the measure above can pick the other by a few centimetres. A passing floor
+  // is shown at no more than its own top, so the row never reads as a pass with the top above the limit.
+  const topWithRoof = roofDeck + input.roofAllowance;
+  const topLimit = slopeOk && measured < topWithRoof && topWithRoof - measured <= MODEL.slopeShownTolerance ? topWithRoof : measured;
   checklist.push(
     row(
       'B-HEIGHT',
@@ -324,7 +347,8 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
       `≥ ${fmtArea(reqDisp)} (${basis.label})`,
       shown(openExact, openDisp, openOk, reqDisp),
       openOk,
-      `Largest of: ${req.parts.map((q) => `${openBasis(env, q.ruleId).label} ${fmtArea(areaUp(q.value))}`).join('; ')}.`,
+      // Two rules can ask for the same share of the plot (Bangkok and high-rise): name it once.
+      `Largest of: ${[...new Set(req.parts.map((q) => `${openBasis(env, q.ruleId).label} ${fmtArea(areaUp(q.value))}`))].join('; ')}.`,
     ),
   );
   const plantedOk = plantedDisp >= plantedReqDisp && plantedExact >= plantedReq - AREA_TOL;

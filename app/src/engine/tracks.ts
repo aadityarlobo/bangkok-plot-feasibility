@@ -88,7 +88,7 @@ function buildDesign(env: Env, id: DesignId, name: string, track: TrackId, hm: H
 
 function unavailableBoth(env: Env, track: TrackId, reasons: string[], hm: HeightModel): Design[] {
   return track === 'tower'
-    ? [unavailable(env, 'A', 'Full block', 'tower', reasons, hm), unavailable(env, 'B', 'Slim tower', 'tower', reasons, hm)]
+    ? [unavailable(env, 'A', 'Full block', 'tower', reasons, hm), unavailable(env, 'B', 'Straight tower', 'tower', reasons, hm)]
     : [unavailable(env, 'C', 'Low-rise', 'lowrise', reasons, hm), unavailable(env, 'D', 'Open low-rise', 'lowrise', reasons, hm)];
 }
 
@@ -116,7 +116,7 @@ export function towerTrack(env: Env): TrackBuild {
   const slices = stack.levels.map((l) => l.chosen);
   const cap = env.towerCap;
   const a = buildDesign(env, 'A', 'Full block', 'tower', hm, fillDraft(env, slices, cap, MODEL.minPlateTower, { end: 'slope', rule: 'B-HEIGHT' }));
-  const b = buildDesign(env, 'B', 'Slim tower', 'tower', hm, slimDraft(env, slices, cap, MODEL.minPlateTower));
+  const b = buildDesign(env, 'B', 'Straight tower', 'tower', hm, slimDraft(env, slices, cap, MODEL.minPlateTower));
   if (b.design.available && a.design.available && sameFloors(a.floors, b.floors)) b.design.notes.push('Same as A on this plot: the height slope never narrows the plate before the cap.');
   return { ...base, allowed: true, footprint, pieces, hm, stack, fill: a.floors, designs: [a.design, b.design], stops: [a.stop, b.stop] };
 }
