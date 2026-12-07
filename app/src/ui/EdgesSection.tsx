@@ -1,45 +1,50 @@
 // The plot's edges, one row each: colour mark, length, what it faces, and for road edges the road and the
 // width in use. Auto-detected kinds carry a quiet "auto"; waterway edges ask for the waterway's width.
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { EdgeKind } from '../types';
 import type { EdgeDetail } from '../data/resolve';
 import { formatOneDp } from '../data/units';
 import { useCaseStore } from '../state/store';
+import { Menu } from './controls/Menu';
 import { NumberField } from './controls/NumberField';
-import { ChevronIcon } from './icons';
+import { edgeButtonText, edgeOptions } from './edgeChoices';
 import { EDGE_PROBLEMS, WATER_PROBLEMS } from './problemCodes';
 import { ProblemNote } from './ProblemNote';
 import { nearestText, roadTitle } from './roadTitle';
 import { useEdgeDetails } from './useEdgeDetails';
 
-const KIND_TEXT: Record<EdgeDetail['kind'], string> = { road: 'Public road', neighbour: 'Neighbour', waterway: 'Waterway' };
 function EdgeRow({ d, index, selected }: { d: EdgeDetail; index: number; selected: boolean }) {
   const edge = useCaseStore((s) => s.inputs.edges[d.cornerId]);
   const s = useCaseStore.getState;
   const row = useRef<HTMLLIElement>(null);
+  // Set when the row itself asked to be selected: then it is already in view, and scrolling the panel
+  // would close the menu the user is opening.
+  const local = useRef(false);
   const value: EdgeKind = edge?.touched ? edge.kind : 'auto';
 
   useEffect(() => {
-    if (selected) row.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (selected && !local.current) row.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    local.current = false;
   }, [selected]);
 
-  const label = `Edge ${index + 1} faces`;
+  const select = () => {
+    if (s().selectedEdge === d.cornerId) return;
+    local.current = true;
+    s().selectEdge(d.cornerId);
+  };
+  const options = useCallback(() => {
+    const { inputs, site } = useCaseStore.getState();
+    return site ? edgeOptions(inputs, site, d.cornerId) : [];
+  }, [d.cornerId]);
+
   return (
-    <li ref={row} className={`edge-row${selected ? ' is-selected' : ''}`} data-kind={d.kind} onFocusCapture={() => s().selectEdge(d.cornerId)} onPointerDown={() => s().selectEdge(d.cornerId)}>
+    <li ref={row} className={`edge-row${selected ? ' is-selected' : ''}`} data-kind={d.kind} onFocusCapture={select} onPointerDown={select}>
       <div className="edge-head">
         <span className="edge-swatch" aria-hidden="true" />
         <span className="edge-name">Edge {index + 1}</span>
         <span className="edge-length num">{formatOneDp(d.length)} m</span>
-        <span className="select">
-          <select aria-label={label} value={value} onChange={(e) => s().setEdgeKind(d.cornerId, e.target.value as EdgeKind)}>
-            <option value="auto">{KIND_TEXT[d.auto ? d.kind : 'neighbour']}, {d.nearestGap != null ? 'nearest' : 'auto'}</option>
-            <option value="road">{KIND_TEXT.road}</option>
-            <option value="neighbour">{KIND_TEXT.neighbour}</option>
-            <option value="waterway">{KIND_TEXT.waterway}</option>
-          </select>
-          <ChevronIcon />
-        </span>
+        <Menu className="edge-kind" label={`Edge ${index + 1} faces`} value={value} valueText={edgeButtonText(d)} options={options} onChange={(k) => s().setEdgeKind(d.cornerId, k)} />
       </div>
       {d.kind === 'road' ? (
         <p className="edge-road num">

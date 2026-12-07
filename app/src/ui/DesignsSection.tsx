@@ -10,6 +10,7 @@ import {
   cardGroups,
   checklistView,
   compareRows,
+  compareSentence,
   designLine,
   designNotes,
   floorsText,
@@ -102,7 +103,13 @@ export function DesignsSection() {
   );
 }
 
-function StatusPill({ pass }: { pass: boolean | null }) {
+function StatusPill({ pass, assumed = false }: { pass: boolean | null; assumed?: boolean }) {
+  if (assumed)
+    return (
+      <span className="pill is-assumed">
+        Assumed
+      </span>
+    );
   if (pass === null)
     return (
       <span className="pill is-note">
@@ -127,8 +134,8 @@ export function Checklist({ rows }: { rows: readonly CheckView[] }) {
   return (
     <ul className="checklist">
       {rows.map((c) => (
-        <li key={c.key} className={`check-row${c.pass === null ? ' is-note' : c.pass ? '' : ' is-fail'}`}>
-          <StatusPill pass={c.pass} />
+        <li key={c.key} className={`check-row${c.assumed ? ' is-assumed' : c.pass === null ? ' is-note' : c.pass ? '' : ' is-fail'}`}>
+          <StatusPill pass={c.pass} assumed={c.assumed} />
           <div className="check-body">
             <p className="check-label">{c.label}</p>
             <p className="check-figs">
@@ -329,27 +336,46 @@ function Compare({ result, a }: { result: EngineResult; a: Design }) {
       </div>
       {b ? (
         <>
-          <table className="compare-table num" aria-label={`Design ${a.id} beside design ${b.id}`}>
-            <thead>
-              <tr>
-                <th scope="col">
-                  <span className="sr-only">Figure</span>
-                </th>
-                <th scope="col">{a.id}</th>
-                <th scope="col">{b.id}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {compareRows(a, b).map((r) => (
-                <tr key={r.label}>
-                  <th scope="row">{r.label}</th>
-                  <td>{r.a}</td>
-                  <td>{r.b}</td>
+          <p className="compare-sentence num">{compareSentence(a, b)}</p>
+          <div className="table-scroll is-short" tabIndex={0} role="region" aria-label={`Design ${a.id} beside design ${b.id}`}>
+            <table className="compare-table num">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <span className="sr-only">Figure</span>
+                  </th>
+                  <th scope="col">
+                    <span className="compare-id">{a.id}</span>
+                    <span className="compare-name">{a.name}</span>
+                  </th>
+                  <th scope="col">
+                    <span className="compare-id">{b.id}</span>
+                    <span className="compare-name">{b.name}</span>
+                  </th>
+                  <th scope="col">
+                    {a.id} minus {b.id}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="field-hint">The map outlines design {b.id} beside {a.id}.</p>
+              </thead>
+              <tbody>
+                {compareRows(a, b).map((r) => (
+                  <tr key={r.label}>
+                    <th scope="row">{r.label}</th>
+                    <td className={r.better === 'a' ? 'is-better' : undefined}>
+                      {r.a}
+                      {r.better === 'a' ? <span className="sr-only"> (more)</span> : null}
+                    </td>
+                    <td className={r.better === 'b' ? 'is-better' : undefined}>
+                      {r.b}
+                      {r.better === 'b' ? <span className="sr-only"> (more)</span> : null}
+                    </td>
+                    <td className={`compare-diff${/^[+−]/.test(r.diff) ? '' : ' is-word'}`}>{r.diff}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="field-hint">Bold marks the larger floor area, ratio and {a.saleableWord} area, and fewer failed checks. The map outlines design {b.id} beside {a.id}.</p>
         </>
       ) : null}
     </div>

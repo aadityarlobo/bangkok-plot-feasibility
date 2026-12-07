@@ -16,7 +16,7 @@ import { SectionDrawing } from './SectionDrawing';
 import { FEASIBILITY_SENTENCE } from './share';
 import { DATA_CREDIT, dateText, LICENCE_NOTE, MAP_CREDIT } from './sourcesText';
 import { useSiteNotes } from './useSiteNotes';
-import { limitsDesign, noteTexts, shortTop } from './view/model';
+import { isAssumed, limitsDesign, noteTexts, shortTop } from './view/model';
 
 const ROUTE: Record<string, string> = { none: 'none', affordable: 'affordable housing', water: 'water retention', green: 'green building rating' };
 const KIND: Record<string, string> = { road: 'Road', neighbour: 'Neighbour', waterway: 'Waterway' };
@@ -46,7 +46,7 @@ function halves<T>(rows: readonly T[]): T[][] {
 /** Pass/fail rows, plus informative rows the rules list does not already carry. */
 function summaryChecks(design: Design, result: EngineResult): CheckRow[] {
   const ruled = new Set(result.rules.map((r) => r.ruleId));
-  return design.checklist.filter((c) => c.pass !== null || !ruled.has(c.ruleId));
+  return design.checklist.filter((c) => c.pass !== null || !ruled.has(c.ruleId) || isAssumed(c));
 }
 
 function Figures({ design }: { design: Design }) {
@@ -105,7 +105,7 @@ function SummaryBody({ bundle }: { bundle: SiteBundle | null }) {
         <p>
           Zone <span lang="th">ย.10-4</span>, Sukhumvit, Bangkok. Prepared {today}.
         </p>
-        <p className="summary-muted">{FEASIBILITY_SENTENCE} To reopen this case, use Copy link in the tool.</p>
+        <p className="summary-muted">{FEASIBILITY_SENTENCE} To reopen this case, use Copy link in the tool; IFC, DXF and OBJ files of the design are under Share.</p>
         {stale ? <p className="summary-warning">The inputs changed after these figures were worked out; they are for the last valid plot.</p> : null}
       </header>
 
@@ -153,14 +153,14 @@ function SummaryBody({ bundle }: { bundle: SiteBundle | null }) {
             </thead>
             <tbody>
               {checks.map((c, i) => (
-                <tr key={`${c.ruleId}${i}`} className={c.pass === false ? 'is-fail' : undefined}>
+                <tr key={`${c.ruleId}${i}`} className={c.pass === false ? 'is-fail' : isAssumed(c) ? 'is-assumed' : undefined}>
                   <td>{c.label}</td>
                   <td>{c.required}</td>
                   <td>
                     {shortTop(c.provided)}
                     {c.note && c.pass !== true ? <span className="summary-muted"> {c.note}</span> : null}
                   </td>
-                  <td className="is-result">{c.pass === null ? 'Note' : c.pass ? 'Pass' : 'Fail'}</td>
+                  <td className="is-result">{isAssumed(c) ? 'Assumed' : c.pass === null ? 'Note' : c.pass ? 'Pass' : 'Fail'}</td>
                 </tr>
               ))}
             </tbody>
