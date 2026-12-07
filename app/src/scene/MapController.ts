@@ -11,10 +11,13 @@ import type { SiteBundle } from '../data/load';
 import type { Dimension } from '../state/store';
 import type { Theme } from '../state/theme';
 import { readPalette } from './colours';
-import { addBuildingLayers, addGroundLayers, addLabelLayers, setGhosts } from './contextLayers';
-import { siteGeoJson } from './geojson';
+import { addBuildingLayers, addGroundLayers, addLabelLayers, LAYER, setGhosts } from './contextLayers';
+import { bearingFromRoad, linesOutsideCircle } from './geometry';
+import { makeProjection } from '../data/geo';
+import { roadLabelData, siteGeoJson } from './geojson';
+import { Overlay3D, OVERLAY_LAYER, type OverlayPart } from './overlay3d';
 import { addPlotFill, addPlotLines, EMPTY_PLOT, PLOT_LAYER, updatePlot, type PlotView } from './plotLayers';
-import { dropSolids, putSolids, type Solid, type SolidLayerOptions, type SolidSet } from './solidLayers';
+import { dropSolids, putSolids, solidLayerId, type Solid, type SolidLayerOptions, type SolidSet } from './solidLayers';
 
 // MapLibre 6 loads its worker from a separate file; Vite bundles it and gives its address.
 setWorkerUrl(workerUrl);
@@ -26,6 +29,8 @@ const STYLES: Record<Theme, string> = {
 
 /** Basemap layers that would duplicate the site data: its buildings and its road names. */
 const HIDDEN_SOURCE_LAYERS = new Set(['building', 'transportation_name']);
+/** Basemap place and water names stop at street level, where they would sit on the result. */
+const BASEMAP_LABEL_MAXZOOM = 15.5;
 
 export const PITCH_3D = 55;
 const BEARING = -18;
@@ -50,6 +55,11 @@ export class MapController {
   private padding: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
   private installed = false;
   private contextAdded = false;
+  /** Solid layer ids in draw order, bottom first; set by the results scene. */
+  private order: string[] = [];
+  private readonly overlay: Overlay3D;
+  private contextOpacity = 1;
+  private clearance: { centre: LngLat; radius: number } | null = null;
 
   constructor(container: HTMLElement, theme: Theme) {
     this.theme = theme;
@@ -64,12 +74,39 @@ export class MapController {
       canvasContextAttributes: { antialias: true },
       fadeDuration: reducedMotion() ? 0 : 200,
     });
+    this.overlay = new Overlay3D(container);
     this.map.on('style.load', () => this.install());
     this.loadStyle();
   }
 
   destroy(): void {
+    this.overlay.destroy();
     this.map.remove();
+  }
+
+  /** The order solid layers are drawn in, bottom first. Layers not listed go on top. */
+  setSolidOrder(ids: readonly string[]): void {
+    this.order = [...ids];
+  }
+
+  /** Lines, planes and labels drawn by the overlay layer, by part. */
+  setOverlay(key: string, part: OverlayPart | null): void {
+    this.overlay.set(key, part);
+  }
+
+  /** Fades the surrounding buildings, so a rule's effect stands out. */
+  setContextOpacity(opacity: number): void {
+    if (opacity === this.contextOpacity) return;
+    this.contextOpacity = opacity;
+    if (this.map.getLayer(LAYER.buildings)) this.map.setPaintProperty(LAYER.buildings, 'fill-extrusion-opacity', opacity);
+  }
+
+  /** Keeps road and station names out of a circle round the plot, where they would paint over the result. */
+  setLabelClearance(c: { centre: LngLat; radius: number } | null): void {
+    const same = c && this.clearance && c.centre[0] === this.clearance.centre[0] && c.centre[1] === this.clearance.centre[1] && c.radius === this.clearance.radius;
+    if (same || (!c && !this.clearance)) return;
+    this.clearance = c;
+    this.applyClearance();
   }
 
   setTheme(theme: Theme): void {
@@ -102,7 +139,16 @@ export class MapController {
   setSolids(layerId: string, solids: readonly Solid[], options: SolidLayerOptions = {}): void {
     const set = { solids, options };
     this.solids.set(layerId, set);
-    if (this.installed) putSolids(this.map, layerId, set, readPalette(), PLOT_LAYER.casing);
+    if (this.installed) putSolids(this.map, layerId, set, readPalette(), this.beforeFor(layerId));
+  }
+
+  /** The layer a solid layer goes under: the next one in draw order that exists, else the overlay. */
+  private beforeFor(layerId: string): string | undefined {
+    const i = this.order.indexOf(layerId);
+    if (i >= 0) {
+      for (const next of this.order.slice(i + 1)) if (this.map.getLayer(solidLayerId(next))) return solidLayerId(next);
+    }
+    return this.map.getLayer(OVERLAY_LAYER) ? OVERLAY_LAYER : PLOT_LAYER.casing;
   }
 
   /**
@@ -129,6 +175,7 @@ export class MapController {
   /** Space kept clear by the panels floating over the map, in pixels. */
   setPadding(p: Padding): void {
     this.padding = p;
+    this.overlay.setClear(p);
   }
 
   setDimension(d: Dimension): void {
@@ -174,7 +221,13 @@ export class MapController {
   /** Back to the plot (or the whole zone) from the default angle. */
   resetView(instant = false): void {
     const target = this.plot.ring.length ? this.plot.ring : (this.bundle?.site.zone.polygons.flatMap((p) => p[0]) ?? []);
-    this.fitTo(target, BEARING, instant);
+    const roads = this.plot.edges.flatMap((e, i) => (e.kind === 'road' ? [i] : []));
+    this.fitTo(target, (this.plot.ring.length ? bearingFromRoad(this.plot.ring, roads) : null) ?? BEARING, instant);
+  }
+
+  /** Flies to street level over a point, keeping the pitch and bearing. */
+  flyToStreet(at: LngLat, zoom: number): void {
+    this.map.easeTo({ center: at, zoom, duration: reducedMotion() ? 0 : 700 });
   }
 
   zoomBy(delta: number): void {
@@ -199,9 +252,14 @@ export class MapController {
     const firstSymbol = this.map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     addPlotFill(this.map, c, firstSymbol);
     addPlotLines(this.map, c);
+    this.map.addLayer(this.overlay, PLOT_LAYER.casing);
     this.installed = true;
     if (this.bundle) this.addContext();
-    for (const [id, set] of this.solids) putSolids(this.map, id, set, c, PLOT_LAYER.casing);
+    const ids = [...this.order.filter((id) => this.solids.has(id)), ...[...this.solids.keys()].filter((id) => !this.order.includes(id))];
+    for (const id of ids) {
+      const set = this.solids.get(id);
+      if (set) putSolids(this.map, id, set, c, OVERLAY_LAYER);
+    }
     updatePlot(this.map, this.plot);
   }
 
@@ -214,6 +272,19 @@ export class MapController {
     addLabelLayers(this.map, geo, c);
     this.contextAdded = true;
     setGhosts(this.map, this.ghosts);
+    if (this.contextOpacity !== 1) this.map.setPaintProperty(LAYER.buildings, 'fill-extrusion-opacity', this.contextOpacity);
+    this.applyClearance();
+  }
+
+  private applyClearance(): void {
+    if (!this.contextAdded || !this.bundle) return;
+    const geo = siteGeoJson(this.bundle);
+    const c = this.clearance;
+    const source = this.map.getSource(LAYER.roadLabels) as import('maplibre-gl').GeoJSONSource | undefined;
+    source?.setData(c ? roadLabelData(geo.roads, (lines) => linesOutsideCircle(lines, c.centre, c.radius)) : geo.roads);
+    const near = c ? makeProjection(c.centre) : null;
+    const stations = near && c ? { ...geo.stations, features: geo.stations.features.filter((f) => Math.hypot(...near.toXY(f.geometry.coordinates as LngLat)) > c.radius) } : geo.stations;
+    (this.map.getSource(LAYER.stations) as import('maplibre-gl').GeoJSONSource | undefined)?.setData(stations);
   }
 }
 
@@ -225,6 +296,7 @@ function trimBasemap(next: StyleSpecification): StyleSpecification {
     if ('source-layer' in l && l['source-layer'] && HIDDEN_SOURCE_LAYERS.has(l['source-layer'])) {
       return { ...l, layout: { ...l.layout, visibility: 'none' } } as LayerSpecification;
     }
+    if (l.type === 'symbol') return { ...l, maxzoom: Math.min(l.maxzoom ?? 24, BASEMAP_LABEL_MAXZOOM) };
     return l;
   });
   return { ...next, layers };

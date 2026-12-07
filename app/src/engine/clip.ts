@@ -3,6 +3,12 @@
 // can still fail on near-degenerate input; each operation is then retried with the whole input shifted
 // by a fixed sub-millimetre offset (deterministic), and a final failure becomes a GeometryError, which
 // evaluate() reports as a problem.
+//
+// Library: polygon-clipping 0.15 (MIT). Since 7 Dec most operations go through Clipper2 (clipper.ts), which
+// is much faster. Three stay here because their results feed long searches where polygon-clipping's own
+// output (including its shifted retries on degenerate input) is the recorded answer, and Clipper2 moved
+// figures on dragged plots by 1 to 3 sq m: the buildable footprint (setbacks.ts) and the inset and the
+// final cut of the plate clean-up (morph.ts openPiece).
 
 import pc from 'polygon-clipping';
 import type { MultiPolygon, Polygon } from 'polygon-clipping';

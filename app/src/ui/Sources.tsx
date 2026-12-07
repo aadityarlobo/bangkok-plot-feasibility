@@ -14,7 +14,7 @@ export function SourcesBar({ meta, compact = false }: { meta: SiteMeta | null; c
   return (
     <footer className={compact ? 'sources-line' : 'sources glass'}>
       <p>
-        Site data: BMA City Planning, {dateText(meta?.fetchedAt ?? null)}. Map: © OpenStreetMap contributors.
+        Site data: BMA City Planning{meta?.fetchedAt ? `, ${dateText(meta.fetchedAt)}` : ''}. Map: © OpenStreetMap contributors.
       </p>
       <button type="button" className="button is-quiet is-small" onClick={() => openDialog('sources')}>
         <DocIcon />
@@ -34,7 +34,7 @@ export function SourcesPanel({ meta }: { meta: SiteMeta | null }) {
       <section className="doc-section">
         <h3>Site data</h3>
         <p>
-          {meta?.credit ?? DATA_CREDIT}. Fetched {dateText(meta?.fetchedAt ?? null)} from the city's map server and shipped with the app; nothing is fetched from the city at run time.
+          {meta?.credit ?? DATA_CREDIT}.{meta?.fetchedAt ? ` Fetched ${dateText(meta.fetchedAt)} from the city's map server and shipped with the app; nothing is fetched from the city at run time.` : ''}
         </p>
         <ul className="source-list">
           {[...byFile.entries()].map(([file, layers]) => {
@@ -55,7 +55,7 @@ export function SourcesPanel({ meta }: { meta: SiteMeta | null }) {
           })}
         </ul>
         {meta?.warnings.length ? <p className="field-hint">Warnings from the fetch: {meta.warnings.join(' ')}</p> : null}
-        <p className="licence">{LICENCE_NOTE}</p>
+        <p className="field-hint">{LICENCE_NOTE}</p>
       </section>
       <section className="doc-section">
         <h3>Legal documents</h3>

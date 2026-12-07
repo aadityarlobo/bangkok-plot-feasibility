@@ -1,0 +1,345 @@
+/* The summary document (dialog and print) and the plan and section drawings, which the right panel
+   also uses. Screen type: 12, 14, 16 and 20 px; weights 400 and 650. Print uses points. */
+
+/* Drawings */
+.drawing {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-family: var(--font);
+}
+
+.dw-label {
+  font-size: 12px;
+  font-weight: 400;
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--glass-bg-solid);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.dw-label.is-road { fill: var(--edge-road-text); font-weight: 650; }
+.dw-label.is-slope { fill: var(--rule-height-text); font-weight: 650; }
+.dw-label.is-ink { fill: var(--ink); font-weight: 650; }
+.dw-label.is-muted,
+.dw-label.is-key { fill: var(--ink-muted); }
+
+.dw-outline { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.dw-road { fill: none; stroke: var(--edge-road); stroke-width: 5; stroke-linecap: round; }
+.dw-setback { fill: var(--rule-setback-tint); stroke: var(--rule-setback); stroke-width: 0.75; }
+.dw-plate { fill: var(--control-bg-hover); stroke: var(--ink); stroke-width: 1; }
+.dw-north path { fill: var(--ink); }
+.dw-scale path { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+
+.dw-ground { stroke: var(--ink); stroke-width: 1.5; }
+.dw-road-band { fill: var(--edge-road); opacity: 0.55; }
+.dw-floor { fill: var(--control-bg-hover); stroke: var(--ink); stroke-width: 0.75; }
+.dw-slope { stroke: var(--rule-height); stroke-width: 2; stroke-dasharray: 6 4; }
+.dw-limit { fill: var(--rule-height); }
+.dw-setline { stroke: var(--rule-setback); stroke-width: 1.25; stroke-dasharray: 2 3; }
+.dw-tick { stroke: var(--ink-muted); stroke-width: 1; }
+.dw-leader { stroke: var(--ink-muted); stroke-width: 0.75; fill: none; }
+
+/* The summary document on screen */
+.summary-doc {
+  display: grid;
+  gap: 20px;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.summary-doc h1 {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.summary-doc h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.summary-doc h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.summary-head,
+.summary-block {
+  display: grid;
+  gap: 8px;
+}
+
+.summary-head {
+  gap: 2px;
+}
+
+.summary-muted {
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.summary-warning {
+  font-weight: 650;
+}
+
+.nw {
+  white-space: nowrap;
+}
+
+.summary-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.summary-figures dt,
+.summary-facts dt {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.summary-figures dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.summary-figures dd.summary-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.summary-limit {
+  font-weight: 650;
+}
+
+.summary-drawings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.summary-drawings figure {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  align-content: start;
+}
+
+.summary-drawings figcaption {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.summary-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.summary-facts dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.summary-table th,
+.summary-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--divider);
+  text-align: left;
+  vertical-align: top;
+}
+
+.summary-table thead th,
+.summary-table tfoot th {
+  font-weight: 650;
+  color: var(--ink-muted);
+}
+
+.summary-table tr.is-fail td {
+  color: var(--fail-text);
+}
+
+.summary-table .is-result {
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.summary-floors td,
+.summary-floors th {
+  text-align: right;
+}
+
+.summary-floor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0 16px;
+  align-items: start;
+}
+
+.summary-total {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 650;
+}
+
+.summary-docs {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 12px;
+}
+
+.summary-page2 {
+  display: grid;
+  gap: 20px;
+}
+
+.print-only {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .summary-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .summary-table th,
+  .summary-table td {
+    padding: 4px 4px;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm 12mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+
+  .app {
+    position: static;
+    overflow: visible;
+  }
+
+  /* Only the plain copy prints; the dialog (top layer, fixed, clipped) never does. */
+  .app > *:not(.print-only),
+  dialog {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  /* Fixed ink on white, whatever the theme on screen. */
+  .print-only {
+    --ink: #111;
+    --ink-muted: #444;
+    --divider: #c8c8c8;
+    --glass-bg-solid: #fff;
+    --control-bg-hover: #e6e6e6;
+    --edge-road: #d24f84;
+    --edge-road-text: #8e1f4d;
+    --rule-height: #6a3fb0;
+    --rule-height-text: #4f2a8c;
+    --rule-setback: #c8670a;
+    --rule-setback-tint: rgba(240, 138, 36, 0.22);
+    --fail-text: #a82a2a;
+    color: #111;
+  }
+
+  .summary-doc {
+    display: block;
+    font-size: 10pt;
+    line-height: 1.35;
+  }
+
+  .summary-doc > * + *,
+  .summary-page2 > * + * {
+    margin-top: 5mm;
+  }
+
+  .summary-head,
+  .summary-block {
+    display: block;
+  }
+
+  .summary-block > * + * {
+    margin-top: 2.5mm;
+  }
+
+  .summary-doc h1 { font-size: 16pt; }
+  .summary-doc h2 { font-size: 12pt; break-after: avoid; }
+  .summary-doc h3 { font-size: 10pt; break-after: avoid; }
+
+  .summary-figures dt { font-size: 9pt; }
+  .summary-figures dd { font-size: 14pt; }
+  .summary-figures dd.summary-sub { font-size: 9pt; }
+
+  .summary-drawings {
+    grid-template-columns: 1fr 1fr;
+    gap: 6mm;
+    break-inside: avoid;
+  }
+
+  .summary-drawings figcaption { font-size: 9pt; }
+
+  .dw-label { font-size: 11px; stroke: #fff; }
+
+  .summary-page2 {
+    display: block;
+    break-before: page;
+    font-size: 9pt;
+  }
+
+  .summary-facts dt { font-size: 9pt; }
+  .summary-facts { gap: 1.5mm 6mm; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  .summary-table { font-size: 9pt; }
+  .summary-table th,
+  .summary-table td { padding: 1mm 1.5mm; }
+  .summary-table tr,
+  .summary-figures,
+  .summary-facts > div { break-inside: avoid; }
+  .summary-table thead { display: table-header-group; }
+  .summary-floor-grid { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 5mm; }
+  .summary-rules h2 { break-before: auto; }
+  .summary-rules .summary-table th:nth-child(1) { width: 28%; }
+  .summary-rules .summary-table th:nth-child(2) { width: 36%; }
+  .summary-rules .summary-table th:nth-child(4) { width: 15%; }
+  .summary-table th,
+  .summary-table td { line-height: 1.2; padding: 0.4mm 1.5mm; }
+  .summary-page2 { line-height: 1.25; }
+  .summary-page2 .summary-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .summary-page2 > * + * { margin-top: 3mm; }
+  .summary-table td:first-child { min-width: 24mm; }
+
+  .summary-docs { font-size: 9pt; }
+  .summary-credits { font-size: 9pt; color: #444; }
+}
+.summary-credit-line { color: var(--ink-muted); font-size: 12px; } @media print { .summary-credit-line { font-size: 9pt; color: #444; } }
+.summary-floors th { white-space: nowrap; }

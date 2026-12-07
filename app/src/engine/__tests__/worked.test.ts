@@ -98,9 +98,10 @@ describe('worked example (regulations.md section 3)', () => {
     expect(result.status).toBe('ok');
   });
 
-  it('plot area 1,598.4 sq m, shown 1,598 and 0-3-99.6', () => {
+  it('plot area 1,598.4 sq m, shown 1,598.4 and 0-3-99.6', () => {
     expect(A).toBeCloseTo(1598.4, 6);
-    expect(result.plot?.area).toBe(Math.round(A));
+    // Shown to 0.1 sq m (break-test defect 7), so 8 x the shown area reconciles with the cap.
+    expect(result.plot?.area).toBe(Math.round(A * 10) / 10);
     // 1,598.4 / 4 = 399.6 square wah = 0 rai 3 ngan 99.6 wah.
     expect(result.plot?.raiNganWah).toBe('0-3-99.6');
   });

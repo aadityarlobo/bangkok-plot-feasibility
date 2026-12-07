@@ -21,7 +21,8 @@ describe('example plot on the real site data', () => {
   it('faces Sukhumvit Soi 49 on its first edge, with the register width and the planned 16 m', () => {
     const edges = resolveEdges(exampleCase(DEFAULT_INPUTS), site);
     expect(edges[0]).toMatchObject({ kind: 'road', width: 15, widthSource: 'register', plannedWidth: 16 });
-    expect(edges[0].roadName).toMatch(/สุขุมวิท 49/);
+    expect(edges[0].roadName).toBe('Sukhumvit Soi 49');
+    expect(edges[0].road?.name).toMatch(/สุขุมวิท 49/);
     expect(edges.slice(1).every((e) => e.kind === 'neighbour')).toBe(true);
   });
 });

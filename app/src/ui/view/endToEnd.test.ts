@@ -11,9 +11,9 @@ import { evaluate, pushDesign } from '../../engine';
 import type { Design, EngineResult } from '../../engine';
 import { fmtInt } from '../../engine/round';
 import { cornersFrom } from '../../state/plotEdits';
-import { designSolids, envelopeSolids, highlightSolids } from '../../scene/resultSolids';
+import { attributionFor, designSolids, envelopeSolids, focusGroundSolids, focusVolumeSolids } from '../../scene/resultSolids';
 import { EXAMPLE_POINTS, exampleCase } from '../examplePlot';
-import { MAP_FAMILIES, resultView, type ResultView } from './model';
+import { MAP_FAMILIES, resultView, trackRefusal, type ResultView } from './model';
 
 const baked = (name: string): unknown => JSON.parse(readFileSync(new URL(`../../../../data/baked/${name}.json`, import.meta.url), 'utf8'));
 const site: SiteData = {
@@ -55,7 +55,12 @@ function checkEveryDesign(r: EngineResult): void {
     for (const s of designSolids(d)) expect(Number.isFinite(s.base) && Number.isFinite(s.height) && s.height > s.base).toBe(true);
   }
   for (const t of [r.tracks!.tower, r.tracks!.lowrise]) for (const s of envelopeSolids(t)) expect(s.height).toBeGreaterThan(s.base);
-  for (const f of MAP_FAMILIES) for (const s of highlightSolids(f, r.attribution, r.tracks![r.attribution!.track], r.input.floorHeight)) expect(s.height).toBeGreaterThan(s.base);
+  for (const t of [r.tracks!.tower, r.tracks!.lowrise]) {
+    const attr = attributionFor(r.attributionByTrack, r.attribution, t);
+    for (const f of MAP_FAMILIES) {
+      for (const s of [...focusVolumeSolids(f, attr, t, r.input.floorHeight), ...focusGroundSolids(f, attr, r.designs[0])]) expect(s.height).toBeGreaterThan(s.base);
+    }
+  }
 }
 
 describe('example plot, end to end', () => {
@@ -95,6 +100,7 @@ describe('hostile inputs from SPEC 7', () => {
     expect(view.tracks[0].allowed).toBe(false);
     expect(view.tracks[0].facts).toEqual([]);
     expect(view.cards.filter((c) => c.available).map((c) => c.id)).toEqual(['C', 'D']);
+    expect(trackRefusal(r)?.replace(/ /g, ' ')).toMatch(/^No tower: .*an 8 m road/);
     checkEveryDesign(r);
   });
 

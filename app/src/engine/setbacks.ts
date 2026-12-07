@@ -91,8 +91,20 @@ export function lowriseSetbacks(ctx: PlotCtx, n: number, h: number): EdgeRule[] 
   });
 }
 
-/** Segment of each edge used for the setback, extended where its road or waterway run continues past a convex corner. */
-export function setbackSegments(ctx: PlotCtx): { a: Pt; b: Pt; extStart: boolean; extEnd: boolean }[] {
+type SetbackSeg = { a: Pt; b: Pt; extStart: boolean; extEnd: boolean };
+const segCache = new WeakMap<PlotCtx, readonly SetbackSeg[]>();
+
+/** Segment of each edge used for the setback, extended where its road or waterway run continues past a convex corner (worked out once per plot). */
+export function setbackSegments(ctx: PlotCtx): readonly SetbackSeg[] {
+  let segs = segCache.get(ctx);
+  if (!segs) {
+    segs = computeSegments(ctx);
+    segCache.set(ctx, segs);
+  }
+  return segs;
+}
+
+function computeSegments(ctx: PlotCtx): SetbackSeg[] {
   const ext = new Map<number, { s: boolean; e: boolean }>();
   for (const run of [...ctx.roads.flatMap((r) => r.runs), ...ctx.waterRuns]) {
     const first = run.edges[0];

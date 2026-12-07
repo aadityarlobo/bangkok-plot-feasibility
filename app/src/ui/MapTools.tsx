@@ -1,12 +1,15 @@
-// Camera controls over the map: zoom, north, reset view, and the 2D or 3D view.
+// Camera controls over the map: zoom, north, reset view, and the 2D or 3D view. On a phone the theme
+// switch lives here too, since the sheet has no title bar.
 
 import type { MapController } from '../scene/MapController';
 import { useCaseStore } from '../state/store';
-import { CompassIcon, FrameIcon, MinusIcon, PlusIcon } from './icons';
+import type { Theme } from '../state/theme';
+import { CompassIcon, FrameIcon, MinusIcon, MoonIcon, PlusIcon, SunIcon } from './icons';
 
-export function MapTools({ controller }: { controller: MapController | null }) {
+export function MapTools({ controller, theme }: { controller: MapController | null; theme: Theme | null }) {
   const dimension = useCaseStore((s) => s.dimension);
   const setDimension = useCaseStore((s) => s.setDimension);
+  const setTheme = useCaseStore((s) => s.setTheme);
   return (
     <div className="map-tools glass" role="toolbar" aria-label="Map view">
       <button type="button" className="icon-button" onClick={() => controller?.zoomBy(1)} aria-label="Zoom in" title="Zoom in">
@@ -30,6 +33,11 @@ export function MapTools({ controller }: { controller: MapController | null }) {
       >
         {dimension === '3d' ? '2D' : '3D'}
       </button>
+      {theme ? (
+        <button type="button" className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}>
+          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+        </button>
+      ) : null}
     </div>
   );
 }

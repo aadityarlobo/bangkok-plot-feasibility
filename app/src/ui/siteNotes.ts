@@ -91,7 +91,7 @@ export function siteNotes({ plot, buildingCount, roadAreas, roads }: SiteNoteInp
   if (buildingCount > 0) {
     notes.push({
       code: 'buildings',
-      message: `The plot covers ${buildingCount === 1 ? '1 existing building' : `${buildingCount} existing buildings`}, shown faded on the map. The designs assume the plot is cleared.`,
+      message: `Assumes the ${buildingCount === 1 ? 'existing building is' : `${buildingCount} existing buildings are`} cleared.`,
     });
   }
   const onRoad = roadAreas.some((poly) => {

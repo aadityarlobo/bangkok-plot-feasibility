@@ -7,7 +7,8 @@
 
 import { MODEL } from '../rules';
 import { erodeParts, miterGrowParts } from './buffer';
-import { difference, intersect, union } from './clip';
+import { difference as pcDifference, intersect as pcIntersect } from './clip';
+import { difference, intersect, union } from './clipper';
 import { erodeConvex, interiorPoint, isConvexPoly, pointInPoly, polyArea, simplifyRing } from './geom';
 import type { MPoly, Poly } from './geom';
 
@@ -28,15 +29,19 @@ export function erode(p: Poly, r: number): MPoly {
   return dropSmall(intersect(difference([s], erodeParts(s, r)), [p]));
 }
 
-/** Opening of one piece. */
+/**
+ * Opening of one piece. The radius is held a few millimetres short of 4 m so a part exactly 8.00 m wide (a
+ * 14.00 m plot less two 3 m setbacks) survives the clean-up: the rule forbids parts narrower than 8 m, and
+ * setbacks, snapping and the projection each leave sub-millimetre noise on an exact 8 m width.
+ */
 function openPiece(p: Poly): MPoly {
-  const r = MODEL.openingRadius;
+  const r = MODEL.openingRadius - MODEL.geometryTolerance;
   if (isConvexPoly(p)) return erodeConvex(p[0], r).length ? [p] : [];
   const s = simplify(p);
-  const e = dropSmall(difference([s], erodeParts(s, r)));
+  const e = dropSmall(pcDifference([s], erodeParts(s, r)));
   if (!e.length) return [];
   const grown = union(e, ...e.map((q) => miterGrowParts(q, r)));
-  return dropSmall(intersect(grown, [p]));
+  return dropSmall(pcIntersect(grown, [p]));
 }
 
 export function openPlate(m: MPoly): MPoly {

@@ -25,9 +25,19 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
+}
+
+/* Words break only between words, never inside one. */
+p,
+li,
+dd,
+td,
+th {
+  overflow-wrap: break-word;
 }
 
 h1,
@@ -94,5 +104,31 @@ a {
     transition: none !important;
     animation: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Skip link: first in the page, visible when focused. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 40;
+  padding: 12px 16px;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--glass-bg-solid);
+  font-weight: 650;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+}
+
+/* Windows high contrast: focus shows on the input itself too. */
+@media (forced-colors: active) {
+  .stepper-input input:focus-visible {
+    outline: 2px solid CanvasText;
   }
 }

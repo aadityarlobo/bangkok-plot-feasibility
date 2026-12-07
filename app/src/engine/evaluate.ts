@@ -2,22 +2,27 @@
 
 import { MODEL, RULES, THAI_UNITS } from '../rules';
 import type { EngineInput, EngineSite } from '../types';
-import { mpolyToLngLat, polyToLngLat } from './checks';
-import { difference, intersect } from './clip';
+import { bonusCondition, mpolyToLngLat, polyToLngLat, unavailable } from './checks';
+import { difference, intersect } from './clipper';
+import type { Stop } from './design';
 import { buildEnv } from './env';
-import type { Env } from './env';
+import type { Cap, Env } from './env';
 import { mpolyArea, polyArea } from './geom';
 import type { MPoly } from './geom';
 import { heightAtSetback } from './height';
 import { ruleRows } from './rows';
-import { areaR, h1, r2 } from './round';
+import { areaDown, areaR, h1, plotAreaShown, r2 } from './round';
 import { lowriseTrack, towerTrack } from './tracks';
 import type { TrackBuild } from './tracks';
-import type { Attribution, EngineResult, Note, PlotFacts, Problem, TrackResult } from './types';
+import type { Attribution, BonusFacts, Design, EngineResult, Limit, Note, PlotFacts, Problem, TrackId, TrackResult } from './types';
 import { validate } from './validate';
 
+/** The reason a tower-track design that is neither high-rise nor extra-large is not offered (break-test defect 8). */
+export const SMALL_TOWER_REASON = 'The tower rules leave too little here; see the low-rise designs.';
+const SMALL_TOWER_LABEL = 'Low building under tower setbacks';
+
 function invalid(input: EngineInput, problems: Problem[]): EngineResult {
-  return { status: 'invalid', problems, notes: [], input, origin: null, stations: [], plot: null, rules: [], tracks: null, attribution: null, designs: [] };
+  return { status: 'invalid', problems, notes: [], input, origin: null, stations: [], plot: null, rules: [], tracks: null, attribution: null, attributionByTrack: null, bonus: null, designs: [] };
 }
 
 function plotFacts(env: Env): PlotFacts {
@@ -30,7 +35,7 @@ function plotFacts(env: Env): PlotFacts {
   const wah = (tenths - rai * wahPerRai * 10 - ngan * wahPerNgan * 10) / 10;
   const byOrig = ctx.edges.slice().sort((a, b) => a.orig - b.orig);
   return {
-    area: areaR(ctx.area),
+    area: plotAreaShown(ctx.area),
     rai,
     ngan,
     wah,
@@ -44,19 +49,46 @@ function plotFacts(env: Env): PlotFacts {
   };
 }
 
-function trackResult(env: Env, t: TrackBuild): TrackResult {
+/** Rule ids that limit a design, from what stopped it: the primary limit and anything else that ended the stack. */
+export function causesOf(stop: Stop | null, cap: Cap, design: Design | null): string[] {
+  if (!stop || !design || !design.available) return [];
+  const out: string[] = [];
+  if (stop.capped) out.push(cap.ruleId, 'Z-FAR');
+  if (stop.trim === 'openSpace') out.push(design.openSpace.ruleId);
+  if (stop.trim === 'planted') out.push('Z-GREEN', design.openSpace.ruleId);
+  if (stop.trim === 'facade') out.push('B-FACADE');
+  if (stop.end) out.push(stop.end.rule);
+  if (stop.choice) out.push(design.openSpace.ruleId);
+  return [...new Set(out)];
+}
+
+/** The design that stands for a track: its fill design when offered, else its other offered design. */
+function fillIndex(t: TrackBuild): number {
+  const k = t.designs.findIndex((d) => d.available && d.valid);
+  return k < 0 ? 0 : k;
+}
+
+function trackLimit(env: Env, t: TrackBuild): Limit | null {
+  if (!t.allowed) {
+    if (t.id === 'tower' && t.stack && !t.stack.levels.length) {
+      return { kind: 'setbacks', ruleId: 'B-HR-SB', sentence: t.reasons[0] ?? '', unusedArea: env.towerCap.disp };
+    }
+    return null;
+  }
+  return t.designs[fillIndex(t)].limit;
+}
+
+function trackResult(env: Env, t: TrackBuild, causes: string[]): TrackResult {
   const fh = env.input.floorHeight;
   const levels = t.stack?.levels ?? [];
-  const fill = t.designs[0];
+  const k = fillIndex(t);
+  const fill = t.designs[k];
   const cap = t.id === 'tower' ? env.towerCap : env.lowCap;
-  const reached = fill.available && fill.limit === 'cap';
-  const binding: string[] = [];
-  if (t.allowed) {
-    binding.push(t.id === 'tower' ? 'B-HR-SB' : 'B-SB-ROAD');
-    binding.push(reached ? 'Z-FAR' : 'B-HEIGHT');
-    if (fill.available && levels.length && fill.groundCoverage < areaR(levels[0].chosenArea)) binding.push('Z-GREEN');
-  }
+  const reached = t.allowed && fill.available && (t.stops[k]?.capped ?? false);
+  const binding: string[] = t.allowed ? [...new Set([t.id === 'tower' ? 'B-HR-SB' : 'B-SB-ROAD', ...causes])] : [];
   const ground = t.fill[0] ?? null;
+  const governing = t.hm?.mode === 'wider' ? t.hm.parts[0].road : null;
+  const roads = governing ? [governing] : env.ctx.roads;
   return {
     id: t.id,
     allowed: t.allowed,
@@ -72,21 +104,28 @@ function trackResult(env: Env, t: TrackBuild): TrackResult {
     cap: cap.disp,
     capLevel: reached ? { level: fill.floorsCount, height: h1(fill.floorsCount * fh) } : null,
     heightMode: t.hm?.mode ?? null,
-    heightAtSetbackLine: env.ctx.roads.map((road) => ({ roadKey: road.key, roadName: road.name, height: h1(heightAtSetback(road, t.setbacks[road.edges[0]].distance)) })),
+    heightAtSetbackLine: roads.map((road) => ({ roadKey: road.key, roadName: road.name, height: h1(heightAtSetback(road, t.setbacks[road.edges[0]].distance)) })),
     binding,
+    limit: trackLimit(env, t),
+    governingRoadKey: governing?.key ?? null,
   };
 }
 
 function attribution(env: Env, t: TrackBuild): Attribution | null {
   if (!t.stack || !t.stack.levels.length) return null;
+  const fh = env.input.floorHeight;
+  const span = (level: number): { base: number; top: number } => ({ base: h1((level - 1) * fh), top: h1(level * fh) });
   const plot: MPoly = [[env.ctx.ring]];
   const F = t.footprint;
   const levels = t.stack.levels;
   const O = t.pieces;
   const all = t.stack.next ? [...levels, t.stack.next] : levels;
-  const height = all.filter((l) => l.pieces !== O).map((l) => ({ level: l.level, polygons: mpolyToLngLat(env, difference(O, l.pieces)) })).filter((r) => r.polygons.length > 0);
+  const height = all
+    .filter((l) => l.pieces !== O)
+    .map((l) => ({ level: l.level, ...span(l.level), polygons: mpolyToLngLat(env, difference(O, l.pieces)) }))
+    .filter((r) => r.polygons.length > 0);
   const ground = t.fill[0];
-  const area: { level: number; polygons: ReturnType<typeof mpolyToLngLat> }[] = [];
+  const area: Attribution['area'] = [];
   if (ground) {
     for (const l of levels) {
       const k = l.level;
@@ -94,7 +133,7 @@ function attribution(env: Env, t: TrackBuild): Attribution | null {
       const within = intersect([l.chosen], [ground]);
       const lost = k === t.fill.length ? difference(within, [t.fill[k - 1]]) : within;
       const kept = lost.filter((p) => polyArea(p) >= MODEL.minPieceArea);
-      if (kept.length) area.push({ level: k, polygons: mpolyToLngLat(env, kept) });
+      if (kept.length) area.push({ level: k, ...span(k), polygons: mpolyToLngLat(env, kept) });
     }
   }
   return {
@@ -105,6 +144,8 @@ function attribution(env: Env, t: TrackBuild): Attribution | null {
     open: ground ? mpolyToLngLat(env, difference(t.pieces, [ground])) : [],
   };
 }
+
+const emptyAttribution = (track: TrackId): Attribution => ({ track, setback: [], height: [], area: [], open: [] });
 
 function notesFor(env: Env, tower: TrackBuild, low: TrackBuild): Note[] {
   const notes: Note[] = [];
@@ -119,6 +160,37 @@ function notesFor(env: Env, tower: TrackBuild, low: TrackBuild): Note[] {
   return notes;
 }
 
+/**
+ * A tower-track design that is neither high-rise nor extra-large is a low building checked under the low-rise
+ * rules: it is not offered as a tower when a low-rise design is offered, and is labelled for what it is when none is.
+ */
+export function settleSmallTowers(env: Env, tower: TrackBuild, low: TrackBuild): TrackBuild {
+  if (!tower.allowed || !tower.hm) return tower;
+  const hm = tower.hm;
+  const lowOffered = low.designs.some((d) => d.available && d.valid);
+  const stops = tower.stops.slice();
+  let dropped = false;
+  const designs = tower.designs.map((d, i) => {
+    if (!d.available || d.highRise || d.extraLarge) return d;
+    if (lowOffered) {
+      stops[i] = null;
+      dropped = true;
+      return unavailable(env, d.id, d.name, 'tower', [SMALL_TOWER_REASON], hm);
+    }
+    return { ...d, classLabel: SMALL_TOWER_LABEL, notes: [...d.notes, 'Neither high-rise nor extra-large: a low building that keeps the tower setbacks, offered because no low-rise design fits.'] };
+  });
+  if (!dropped) return { ...tower, designs };
+  // The track stays allowed (its frontage and setbacks permit a tower); the dropped designs carry the reason.
+  return { ...tower, designs, stops, fill: designs[0].available ? tower.fill : [] };
+}
+
+function bonusFacts(env: Env): BonusFacts | null {
+  const pct = env.input.bonusPct;
+  if (pct <= 0) return null;
+  const plain = areaDown(env.zone.far * env.plotArea);
+  return { pct, route: env.input.bonusRoute, extraArea: areaDown(env.farRatio * env.plotArea) - plain, condition: bonusCondition(env, plain) };
+}
+
 export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
   let problems: Problem[];
   try {
@@ -129,9 +201,16 @@ export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
   if (problems.length) return invalid(input, problems);
   try {
     const env = buildEnv(input, site);
-    const tower = towerTrack(env);
     const low = lowriseTrack(env);
-    const main = tower.allowed ? tower : low;
+    const tower = settleSmallTowers(env, towerTrack(env), low);
+    const offered = (t: TrackBuild): boolean => t.allowed && t.designs.some((d) => d.available && d.valid);
+    const main = offered(tower) || (tower.allowed && !offered(low)) ? tower : low;
+    const causes = {
+      tower: tower.allowed ? causesOf(tower.stops[fillIndex(tower)], env.towerCap, tower.designs[fillIndex(tower)]) : [],
+      lowrise: low.allowed ? causesOf(low.stops[fillIndex(low)], env.lowCap, low.designs[fillIndex(low)]) : [],
+    };
+    const attrTower = attribution(env, tower);
+    const attrLow = attribution(env, low);
     return {
       status: 'ok',
       problems: [],
@@ -140,9 +219,11 @@ export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
       origin: env.ctx.proj.origin,
       stations: site.stations,
       plot: plotFacts(env),
-      rules: ruleRows(env, tower, low),
-      tracks: { tower: trackResult(env, tower), lowrise: trackResult(env, low) },
-      attribution: attribution(env, main),
+      rules: ruleRows(env, tower, low, causes, main.id),
+      tracks: { tower: trackResult(env, tower, causes.tower), lowrise: trackResult(env, low, causes.lowrise) },
+      attribution: main === tower ? attrTower : attrLow,
+      attributionByTrack: { tower: attrTower ?? emptyAttribution('tower'), lowrise: attrLow ?? emptyAttribution('lowrise') },
+      bonus: bonusFacts(env),
       designs: [...tower.designs, ...low.designs],
     };
   } catch (e) {

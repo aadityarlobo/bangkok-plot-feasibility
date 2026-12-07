@@ -1,9 +1,11 @@
-// The screen: the map edge to edge, with the panels floating over it as glass cards.
+// The screen: the map edge to edge, with the panels floating over it as glass cards. The panels come
+// first in the page, so the keyboard reaches them before the map's corner handles.
 
 import { useEffect, useMemo, useState } from 'react';
 import type { MapController, Padding } from '../scene/MapController';
 import { MapView } from '../scene/MapView';
 import { useCaseStore } from '../state/store';
+import { useResultsStore } from '../state/results';
 import { useUrlSync } from '../state/useUrlSync';
 import { BottomSheet, SHEET_PEEK_SHARE, type SheetSize } from './BottomSheet';
 import { DrawBar } from './DrawBar';
@@ -15,6 +17,7 @@ import { PanelHeader } from './PanelHeader';
 import { PanelTabs } from './PanelTabs';
 import { ResultsPanel } from './ResultsPanel';
 import { Headline } from './Headline';
+import { RuleChips } from './RuleFocus';
 import { SourcesBar, SourcesPanel } from './Sources';
 import { Summary } from './SummaryDoc';
 import { useEngine } from './useEngine';
@@ -27,12 +30,12 @@ import { useTheme } from './useTheme';
 const PANEL = 372;
 const MARGIN = 16;
 
-function paddingFor(layout: Layout, sheet: SheetSize): Padding {
+function paddingFor(layout: Layout, sheet: SheetSize, rightPanel: boolean): Padding {
   const side = PANEL + MARGIN * 2;
-  if (layout === 'wide') return { top: MARGIN, left: side, right: side, bottom: 72 };
-  if (layout === 'medium') return { top: MARGIN, left: side, right: 84, bottom: 72 };
+  if (layout === 'wide') return { top: MARGIN, left: side, right: rightPanel ? side : 84, bottom: 72 };
+  if (layout === 'medium') return { top: MARGIN, left: side, right: 84, bottom: 88 };
   const share = sheet === 'peek' ? SHEET_PEEK_SHARE : 0.86;
-  return { top: MARGIN, left: MARGIN, right: 72, bottom: Math.round(window.innerHeight * share) };
+  return { top: 64, left: MARGIN, right: 72, bottom: Math.round(window.innerHeight * share) };
 }
 
 export function App() {
@@ -41,8 +44,11 @@ export function App() {
   const load = useSiteLoader();
   const [controller, setController] = useState<MapController | null>(null);
   const [sheet, setSheet] = useState<SheetSize>('peek');
+  const closed = useCaseStore((s) => s.inputs.plot.length >= 3);
+  const hasResult = useResultsStore((s) => s.result?.tracks != null);
   const bundle = load.status === 'ready' ? load.bundle : null;
-  const padding = useMemo(() => paddingFor(layout, sheet), [layout, sheet]);
+  const ready = bundle !== null;
+  const padding = useMemo(() => paddingFor(layout, sheet, closed), [layout, sheet, closed]);
 
   useEffect(() => {
     if (bundle) useCaseStore.getState().setSite(bundle.site);
@@ -52,46 +58,47 @@ export function App() {
   useEngine(bundle ? bundle.site : null);
   useResultsScene(controller);
 
-  const results = <ResultsPanel bundle={bundle} />;
-  const head = (
-    <>
-      <PanelHeader theme={theme} />
-      <LinkNote />
-    </>
-  );
-
   return (
-    <div className={`app is-${layout}`}>
-      <MapView bundle={bundle} theme={theme} padding={padding} onController={setController} />
+    <div className={`app is-${layout} sheet-${sheet}${closed ? ' has-plot' : ' no-plot'}`}>
+      <a className="skip-link" href={layout === 'wide' && closed ? '#results' : '#inputs'}>
+        {layout === 'wide' && closed ? 'Skip to the results' : 'Skip to the inputs'}
+      </a>
 
       {layout === 'phone' ? (
         <BottomSheet size={sheet} onSize={setSheet}>
-          {head}
+          <LinkNote />
           <Headline />
-          <PanelTabs inputs={<InputsPanel />} results={results} />
+          {closed && hasResult ? (
+            <div className="sheet-chips">
+              <RuleChips />
+            </div>
+          ) : null}
+          <PanelTabs inputs={<InputsPanel ready={ready} />} results={<ResultsPanel bundle={bundle} chips={false} />} hasResults={closed} />
           <SourcesBar meta={bundle?.meta ?? null} compact />
         </BottomSheet>
       ) : (
         <aside className="panel panel-left glass" aria-label="Plot inputs">
-          {head}
+          <PanelHeader theme={theme} />
+          <LinkNote />
           {layout === 'wide' ? null : <Headline />}
-          <div className="panel-scroll">{layout === 'wide' ? <InputsPanel /> : <PanelTabs inputs={<InputsPanel />} results={results} />}</div>
+          <div className="panel-scroll" id="inputs" tabIndex={-1}>
+            {layout === 'wide' ? <InputsPanel ready={ready} /> : <PanelTabs inputs={<InputsPanel ready={ready} />} results={<ResultsPanel bundle={bundle} />} hasResults={closed} />}
+          </div>
         </aside>
       )}
-      {layout === 'wide' ? (
+      {layout === 'wide' && closed ? (
         <aside className="panel panel-right glass" aria-label="Rules and designs">
           <Headline />
-          <div className="panel-scroll">{results}</div>
+          <div className="panel-scroll" id="results" tabIndex={-1}>
+            <ResultsPanel bundle={bundle} />
+          </div>
         </aside>
       ) : null}
 
-      <MapTools controller={controller} />
+      <MapTools controller={controller} theme={layout === 'phone' ? theme : null} />
       <DrawBar />
-      {layout === 'phone' ? (
-        <p className="map-credit glass">© OpenStreetMap, OpenFreeMap, BMA</p>
-      ) : (
-        <SourcesBar meta={bundle?.meta ?? null} />
-      )}
+      {layout === 'phone' ? <p className="map-credit glass">© OpenStreetMap, OpenFreeMap, BMA</p> : <SourcesBar meta={bundle?.meta ?? null} />}
+      <MapView bundle={bundle} theme={theme} padding={padding} onController={setController} />
       <SourcesPanel meta={bundle?.meta ?? null} />
       <Summary bundle={bundle} />
       <LoadScreen load={load} />

@@ -4,11 +4,14 @@ import { MODEL, RULES } from '../rules';
 import type { RuleEntry } from '../rules';
 import type { Env } from './env';
 import { heightAtSetback } from './height';
-import { requiredOpen } from './measure';
+import { openBasis, requiredOpen } from './measure';
+import type { Road } from './plotctx';
 import { cornerSplays } from './setbacks';
 import { areaDown, areaUp, fmt1, fmt2, fmtArea, fmtInt, fmtM1, fmtM2, fmtPct, h1 } from './round';
 import type { TrackBuild } from './tracks';
 import type { Figure, RuleRow, TrackId } from './types';
+
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 const fig = (text: string, number: number | null = null, unit: string | null = null): Figure => ({ text, number, unit });
 
@@ -31,14 +34,23 @@ function rowOf(rule: RuleEntry, track: TrackId | null, required: Figure, valueUs
   };
 }
 
-export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild): RuleRow[] {
+/** A road as named on screen: the name passed in, or its edge number (never an internal key). */
+export function roadLabel(env: Env, road: Road): string {
+  return road.name ?? `the road on edge ${env.ctx.edges[road.edges[0]].orig + 1}`;
+}
+
+/**
+ * The rules list. A row is binding when its rule limits the building: the rule rows agree with the limit of
+ * each track's design (causes), and an open-space row is also binding when it sets the requirement at the cap.
+ */
+export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild, causes: Record<TrackId, string[]>, mainId: TrackId): RuleRow[] {
   const R = RULES;
   const rows: RuleRow[] = [];
   const A = env.plotArea;
-  const main = tower.allowed ? tower : low;
-  const mainCap = tower.allowed ? env.towerCap : env.lowCap;
-  const fill = main.designs[0];
-  const capReached = fill.available && fill.limit === 'cap';
+  const main = mainId === 'tower' ? tower : low;
+  const mainCap = mainId === 'tower' ? env.towerCap : env.lowCap;
+  const mainCauses = causes[main.id];
+  const capReached = mainCauses.includes('Z-FAR');
 
   // Use.
   const use = env.officeUse;
@@ -50,7 +62,16 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild): RuleRow[
   }
   // Floor area.
   const farCapPlain = areaDown(env.zone.far * A);
-  rows.push(rowOf(R['Z-FAR'], null, fig(`≤ ${env.zone.far} × plot area = ${fmtArea(farCapPlain)}`, env.zone.far, 'ratio'), fig(`Cap used: ${fmtArea(mainCap.disp)}${mainCap.reasons.length ? ` (${mainCap.reasons.join(' ')})` : ''}`, mainCap.disp, 'sq m'), capReached));
+  const shownArea = `${fmt1(env.plotAreaDisp)} sq m`;
+  rows.push(
+    rowOf(
+      R['Z-FAR'],
+      null,
+      fig(`≤ ${env.zone.far} × plot area ${shownArea} = ${fmtArea(farCapPlain)} (rounded down)`, env.zone.far, 'ratio'),
+      fig(`Cap used: ${fmtArea(mainCap.disp)}${env.input.bonusPct > 0 && mainCap.kind === 'cap' ? `, ${fmt2(env.farRatio)} × ${shownArea} with the bonus, rounded down` : ''}${mainCap.reasons.length ? ` (${mainCap.reasons.join(' ')})` : ''}`, mainCap.disp, 'sq m'),
+      capReached,
+    ),
+  );
   rows.push(
     rowOf(
       R['Z-BONUS'],
@@ -62,17 +83,19 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild): RuleRow[
     ),
   );
   rows.push(rowOf(R['Z-BONUS-PUBLIC'], null, fig('Public buildings only'), fig('Not offered'), false, true));
-  rows.push(rowOf(R['B-FAR10'], 'tower', fig(`≤ ${R['B-FAR10'].params.maxFar} × plot area = ${fmtArea(areaDown(R['B-FAR10'].params.maxFar * A))}`, R['B-FAR10'].params.maxFar, 'ratio'), fig(`Zone ratio ${fmt2(env.farRatio)} is lower`), env.farRatio > R['B-FAR10'].params.maxFar));
-  // Class and frontage.
-  rows.push(rowOf(R['B-HR'], null, fig(`Height ≥ ${fmt2(R['B-HR'].params.heightThreshold)} m to the roof deck`, R['B-HR'].params.heightThreshold, 'm'), fig('Decides the track'), false, true));
-  rows.push(rowOf(R['B-XL'], null, fig(`Floor area ≥ ${fmtArea(R['B-XL'].params.areaThreshold)}`, R['B-XL'].params.areaThreshold, 'sq m'), fig('Decides the track'), false, true));
+  rows.push(rowOf(R['B-FAR10'], 'tower', fig(`≤ ${R['B-FAR10'].params.maxFar} × plot area ${shownArea} = ${fmtArea(areaDown(R['B-FAR10'].params.maxFar * A))} (rounded down)`, R['B-FAR10'].params.maxFar, 'ratio'), fig(`Zone ratio ${fmt2(env.farRatio)} is lower`), env.farRatio > R['B-FAR10'].params.maxFar));
+  // Class and frontage. On the low-rise track the class thresholds are the ceiling a design can stop at.
+  const hrBinds = mainCauses.includes('B-HR');
+  const xlBinds = mainCauses.includes('B-XL');
+  rows.push(rowOf(R['B-HR'], null, fig(`Height ≥ ${fmt2(R['B-HR'].params.heightThreshold)} m to the roof deck`, R['B-HR'].params.heightThreshold, 'm'), fig(hrBinds ? 'Decides the track; the low-rise design stops below it' : 'Decides the track'), hrBinds, !hrBinds));
+  rows.push(rowOf(R['B-XL'], null, fig(`Floor area ≥ ${fmtArea(R['B-XL'].params.areaThreshold)}`, R['B-XL'].params.areaThreshold, 'sq m'), fig(xlBinds ? 'Decides the track; the low-rise design stops below it' : 'Decides the track'), xlBinds, !xlBinds));
   const f10 = env.frontage10;
   rows.push(
     rowOf(
       R['B-FRONT'],
       'tower',
       fig(`${fmtM2(R['B-FRONT'].params.minFrontage)} on a road ≥ ${fmtM2(R['B-FRONT'].params.minRoadWidth)}; ≥ ${fmtM2(R['B-FRONT'].params.largeRoadWidth)} above ${fmtArea(R['B-FRONT'].params.largeAreaThreshold)}`, R['B-FRONT'].params.minFrontage, 'm'),
-      fig(f10 ? `${fmtM2(f10.chain.length)} on ${f10.road.name ?? 'the road'} (${f10.road.width} m)` : 'No qualifying frontage', f10 ? Math.round(f10.chain.length * 100) / 100 : null, 'm'),
+      fig(f10 ? `${fmtM2(f10.chain.length)} on ${roadLabel(env, f10.road)} (${f10.road.width} m)` : 'No qualifying frontage', f10 ? Math.round(f10.chain.length * 100) / 100 : null, 'm'),
       !f10 || env.towerCap.reasons.length > 0,
     ),
   );
@@ -85,7 +108,7 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild): RuleRow[
       rowOf(
         R['R-PLANNED'],
         null,
-        fig(widened.map((r) => `${r.name ?? r.key}: planned ${r.plannedWidth} m, existing ${r.width} m`).join('; ')),
+        fig(widened.map((r) => `${roadLabel(env, r)}: planned ${r.plannedWidth} m, existing ${r.width} m`).join('; ')),
         fig(widened.map((r) => `setback line moved ${fmtM2(r.widen)}`).join('; '), widened[0].widen, 'm'),
         true,
       ),
@@ -95,7 +118,7 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild): RuleRow[
   const lowText = sf ? ` at ${sf.floors} storeys, ${fmtM1(sf.height)}` : '';
   for (const road of env.ctx.roads) {
     const d = low.setbacks[road.edges[0]];
-    rows.push(rowOf(R['B-SB-ROAD'], 'lowrise', fig(`Road ${road.width} m wide`, road.width, 'm'), fig(`${road.name ?? road.key}: ${fmtM2(d.distance)}${lowText}`, Math.round(d.distance * 100) / 100, 'm'), d.ruleIds.includes('B-SB-ROAD')));
+    rows.push(rowOf(R['B-SB-ROAD'], 'lowrise', fig(`Road ${road.width} m wide`, road.width, 'm'), fig(`${roadLabel(env, road)}: ${fmtM2(d.distance)}${lowText}`, Math.round(d.distance * 100) / 100, 'm'), d.ruleIds.includes('B-SB-ROAD')));
   }
   const nb = low.setbacks.find((_, i) => env.ctx.edges[i].kind === 'neighbour');
   if (nb) {
@@ -112,38 +135,48 @@ export function ruleRows(env: Env, tower: TrackBuild, low: TrackBuild): RuleRow[
   // Height.
   for (const t of [tower, low]) {
     if (!t.hm || !t.setbacks.length) continue;
-    const parts = env.ctx.roads.map((road) => {
+    // On a corner or parallel pair where the wider road governs the whole plot, only that road's limit applies.
+    const governing = t.hm.mode === 'wider' ? t.hm.parts[0].road : null;
+    const roads = governing ? [governing] : env.ctx.roads;
+    const parts = roads.map((road) => {
       const d = t.setbacks[road.edges[0]].distance;
-      return `${road.name ?? road.key} (${road.width} m): ${fmtM1(heightAtSetback(road, d))} at the setback line`;
+      return `${roadLabel(env, road)} (${road.width} m)${governing ? ' governs the whole plot' : ''}: ${fmtM1(heightAtSetback(road, d))} at the setback line`;
     });
-    const first = env.ctx.roads[0];
+    const first = roads[0];
     const capT = t.id === 'tower' ? env.towerCap.disp : env.lowCap.disp;
-    const fillT = t.designs[0];
-    const stopped = t.allowed && fillT.available && fillT.limit === 'height';
-    const unused = stopped ? `; the slope stops ${fillT.name} at ${fmtArea(fillT.floorArea)}, leaving ${fmtArea(capT - fillT.floorArea)} of the cap unused` : '';
+    const fillT = t.designs.find((d) => d.available && d.valid) ?? t.designs[0];
+    const stopped = t.allowed && causes[t.id].includes('B-HEIGHT');
+    const unused = stopped ? `; the slope stops ${fillT.name} at ${fmtArea(fillT.floorArea)}, leaving ${fmtArea(Math.max(0, capT - fillT.floorArea))} of the cap unused` : '';
     rows.push(rowOf(R['B-HEIGHT'], t.id, fig(`Height ≤ ${R['B-HEIGHT'].params.factor} × distance to the far side of the road`, R['B-HEIGHT'].params.factor, 'ratio'), fig(parts.join('; ') + unused, h1(heightAtSetback(first, t.setbacks[first.edges[0]].distance)), 'm'), stopped));
   }
   if (env.ctx.roads.length > 1 && main.hm) rows.push(rowOf(R['B-HEIGHT-2'], null, fig(`Wider road if building ≤ ${R['B-HEIGHT-2'].params.maxBuildingLength} m along it`), fig(main.hm.detail), main.hm.mode === 'wider'));
   rows.push(rowOf(R['B-HEIGHT-80'], null, fig(`Road ≥ ${R['B-HEIGHT-80'].params.wideRoadWidth} m within ${R['B-HEIGHT-80'].params.reach} m`), fig('Not checked'), false, true));
   rows.push(rowOf(R['N-AREA-HEIGHT'], null, fig('None found'), fig('Searched: plan text, BMA map server layers, airport layer'), false, true));
-  // Open space at the cap.
+  // Open space at the floor area cap (each design's own figure is on its checklist, with the same labels).
   const capForOpen = mainCap.disp;
-  const req = requiredOpen(env, capForOpen, 0, tower.allowed);
+  const req = requiredOpen(env, capForOpen, 0, mainId === 'tower');
   const bindingOpen = req.parts.reduce((p, q) => (q.value > p.value ? q : p));
   for (const part of req.parts) {
     const rule = R[part.ruleId as 'Z-OSR' | 'B-OPEN-BKK' | 'B-OPEN-HR' | 'B-OPEN-55'];
-    const share =
-      part.ruleId === 'Z-OSR' ? `${fmtPct(env.zone.osr)} of floor area` : part.ruleId === 'B-OPEN-55' ? `${fmtPct(env.type.params.openLargestFloorShare)} of the largest floor` : `${fmtPct(part.ruleId === 'B-OPEN-HR' ? env.type.params.openPlotShareHighRise : env.type.params.openPlotShareBangkok)} of the plot`;
+    const share = openBasis(env, part.ruleId).label;
     const value =
       part.ruleId === 'B-OPEN-55'
         ? fig('Depends on the design; never binds once the plot share applies', null, 'sq m')
-        : fig(`${share}: ${fmt1(part.value)} sq m at the cap, shown rounded up: ${fmtArea(areaUp(part.value))}`, areaUp(part.value), 'sq m');
-    rows.push(rowOf(rule, part.ruleId === 'B-OPEN-HR' ? 'tower' : null, fig(share), value, part.ruleId === bindingOpen.ruleId));
+        : fig(`${capitalise(share)} at the floor area cap of ${fmtArea(capForOpen)}: ${fmt1(part.value)} sq m, shown rounded up: ${fmtArea(areaUp(part.value))}`, areaUp(part.value), 'sq m');
+    rows.push(rowOf(rule, part.ruleId === 'B-OPEN-HR' ? 'tower' : null, fig(capitalise(share)), value, part.ruleId === bindingOpen.ruleId || mainCauses.includes(part.ruleId)));
   }
   const plantedReq = env.zone.plantedShare * req.value;
-  rows.push(rowOf(R['Z-GREEN'], null, fig(`${fmtPct(env.zone.plantedShare)} of the required open space`), fig(`${fmt1(plantedReq)} sq m at the cap; fire lane ${env.input.fireLanePlanted ? 'counted' : 'not counted'} as planted`, areaUp(plantedReq), 'sq m'), true));
+  rows.push(
+    rowOf(
+      R['Z-GREEN'],
+      null,
+      fig(`${fmtPct(env.zone.plantedShare)} of the required open space`),
+      fig(`${fmt1(plantedReq)} sq m at the floor area cap; fire lane ${env.input.fireLanePlanted ? 'counted' : 'not counted'} as planted`, areaUp(plantedReq), 'sq m'),
+      mainCauses.includes('Z-GREEN'),
+    ),
+  );
   rows.push(rowOf(R['B-FIRE'], 'tower', fig(`${fmtM2(R['B-FIRE'].params.width)} uncovered lane all round`, R['B-FIRE'].params.width, 'm'), fig('Inside the setback ring, measured from any planned road line'), tower.allowed));
-  rows.push(rowOf(R['B-FACADE'], null, fig(`Road-facing line > 1/${R['B-FACADE'].params.perimeterDivisor} of perimeter and ≤ ${R['B-FACADE'].params.maxDistance} m from the road`), fig('Checked on every design'), true));
+  rows.push(rowOf(R['B-FACADE'], null, fig(`Road-facing line > 1/${R['B-FACADE'].params.perimeterDivisor} of perimeter and ≤ ${R['B-FACADE'].params.maxDistance} m from the road`), fig('Checked on every design'), mainCauses.includes('B-FACADE')));
   rows.push(rowOf(R['B-BACKLOT'], null, fig('Plots not on a public road'), fig('Not covered; private roads count as neighbours'), false, true));
   rows.push(rowOf(R['B-SAMEPLOT'], null, fig('Several buildings on one plot'), fig('One building per design'), false, true));
   // Parking.

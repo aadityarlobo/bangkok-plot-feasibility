@@ -1,57 +1,36 @@
-// The rules that apply: one row per engine rule row, grouped by family in the family's colour.
-// Opening a row shows the statement, the source and its verification. Selecting a family (its chip
-// or one of its rows) highlights on the map what that rule removed.
+// The rules that apply to the selected design's track, grouped by family in the family's colour; the
+// other track's rules fold into one line. Opening a row shows the statement, the source and its
+// verification, and selects that family on the map.
 
 import { useState } from 'react';
 import type { RuleRow } from '../engine';
 import type { RuleFamily } from '../rules';
-import { useResultsStore } from '../state/results';
-import { AlertIcon, ChevronIcon, ExternalIcon } from './icons';
-import { FAMILY_LABEL, FAMILY_MAP_TEXT, groupRules, isMapFamily, isVerified, MAP_FAMILIES, ruleStatement, TRACK_LABEL, VERIFICATION_TEXT } from './view/model';
-
-/** The four map colours as toggles: the same hue on the map and in the list. */
-export function RuleLegend() {
-  const family = useResultsStore((s) => s.family);
-  const hasResult = useResultsStore((s) => s.result?.attribution != null);
-  const toggle = useResultsStore((s) => s.toggleFamily);
-  return (
-    <div className="legend" role="group" aria-label="Highlight what a rule removed">
-      {MAP_FAMILIES.map((f) => (
-        <button key={f} type="button" className="legend-item" data-rule={f} aria-pressed={family === f} disabled={!hasResult} onClick={() => toggle(f)}>
-          <span className="legend-swatch" aria-hidden="true" />
-          {FAMILY_LABEL[f]}
-        </button>
-      ))}
-    </div>
-  );
-}
+import { shownDesign, useResultsStore } from '../state/results';
+import { ChevronIcon, ExternalIcon, InfoIcon } from './icons';
+import { groupRules, isMapFamily, isVerified, plainText, ruleStatement, rulesForTrack, TRACK_LABEL, VERIFICATION_TEXT, verificationTag } from './view/model';
 
 function RuleItem({ row, uid, open, onToggle }: { row: RuleRow; uid: string; open: boolean; onToggle(): void }) {
   const statement = ruleStatement(row.ruleId);
   const bodyId = `rule-body-${uid}`;
+  const tag = verificationTag(row.verification);
   return (
     <li className={`rule-row${row.binding ? ' is-binding' : ''}${row.informative ? ' is-informative' : ''}`}>
       <button type="button" className="rule-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
         <span className="rule-main">
-          <span className="rule-label">
-            {row.label}
-            {row.track ? <span className="tag">{TRACK_LABEL[row.track]}</span> : null}
-          </span>
-          <span className="rule-required">{row.required.text}</span>
-          <span className="rule-marks">
-            {row.binding ? (
-              <span className="pill is-binding" title="This rule limits the building on this plot.">
-                Limits this plot
-              </span>
-            ) : null}
-            {row.informative ? <span className="pill is-quiet" title="Shown for information; it does not limit the building.">For information</span> : null}
-            {!isVerified(row.verification) ? (
-              <span className="pill is-warn" title={VERIFICATION_TEXT[row.verification]}>
-                <AlertIcon />
-                {row.verification === 'not verified' ? 'Not verified' : 'Secondary copy'}
-              </span>
-            ) : null}
-          </span>
+          <span className="rule-label">{plainText(row.label)}</span>
+          <span className="rule-required">{plainText(row.required.text)}</span>
+          {row.binding || tag || row.informative ? (
+            <span className="rule-marks">
+              {row.binding ? <span className="rule-binding">Limits this plot</span> : null}
+              {row.informative ? <span className="rule-mark">For information</span> : null}
+              {tag ? (
+                <span className="rule-mark">
+                  <InfoIcon />
+                  {tag}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
         </span>
         <ChevronIcon />
       </button>
@@ -59,7 +38,7 @@ function RuleItem({ row, uid, open, onToggle }: { row: RuleRow; uid: string; ope
         <div className="rule-body" id={bodyId}>
           {statement ? <p>{statement}</p> : null}
           <p>
-            <span className="check-key">Here</span> {row.valueUsed.text}
+            <span className="check-key">This plot</span> {plainText(row.valueUsed.text)}
           </p>
           <p className="rule-source">
             {row.document}, {row.clause}.
@@ -73,10 +52,8 @@ function RuleItem({ row, uid, open, onToggle }: { row: RuleRow; uid: string; ope
             <p className="rule-translation">{row.english}</p>
           )}
           <p className="rule-verification">
-            {!isVerified(row.verification) ? <AlertIcon /> : null}
-            <span>
-              Verification: {row.verification}. {VERIFICATION_TEXT[row.verification]}
-            </span>
+            {!isVerified(row.verification) ? <InfoIcon /> : null}
+            <span>{VERIFICATION_TEXT[row.verification]}</span>
           </p>
           <a className="button is-quiet is-small" href={row.url} target="_blank" rel="noreferrer">
             Open the source
@@ -89,14 +66,57 @@ function RuleItem({ row, uid, open, onToggle }: { row: RuleRow; uid: string; ope
   );
 }
 
+function RuleGroups({ rows, index, open, onToggle }: { rows: RuleRow[]; index: Map<RuleRow, number>; open: Set<number>; onToggle(i: number, f: RuleFamily): void }) {
+  const family = useResultsStore((s) => s.family);
+  const [shown, setShown] = useState<Set<RuleFamily>>(() => new Set());
+  return (
+    <>
+      {groupRules(rows).map((g) => (
+        <details
+          key={g.family}
+          className="rule-group"
+          data-rule={g.family}
+          open={shown.has(g.family) || family === g.family}
+          onToggle={(e) => {
+            const isOpen = e.currentTarget.open;
+            if (isOpen === (shown.has(g.family) || family === g.family)) return;
+            const next = new Set(shown);
+            if (isOpen) next.add(g.family);
+            else next.delete(g.family);
+            setShown(next);
+          }}
+        >
+          <summary className="rule-group-title">
+            <span className="legend-swatch" aria-hidden="true" />
+            <span className="rule-group-name">{g.label}</span>
+            {g.binding ? <span className="rule-binding">Limits this plot</span> : null}
+            <span className="rule-group-count">{g.rows.length}</span>
+            <ChevronIcon />
+          </summary>
+          <ul className="rule-list">
+            {g.rows.map((row) => {
+              const i = index.get(row) ?? 0;
+              return <RuleItem key={i} uid={String(i)} row={row} open={open.has(i)} onToggle={() => onToggle(i, g.family)} />;
+            })}
+          </ul>
+        </details>
+      ))}
+    </>
+  );
+}
+
 export function RulesSection() {
   const result = useResultsStore((s) => s.result);
-  const family = useResultsStore((s) => s.family);
+  const selected = useResultsStore((s) => s.selected);
+  const pushed = useResultsStore((s) => s.pushed);
+  const trackOnScreen = useResultsStore((s) => s.track);
   const setFamily = useResultsStore((s) => s.setFamily);
   const [open, setOpen] = useState<Set<number>>(() => new Set());
   if (!result) return null;
-  const groups = groupRules(result.rules);
-  const indexOf = new Map(result.rules.map((r, i) => [r, i]));
+  const design = shownDesign({ result, selected, pushed });
+  const track = design?.track ?? trackOnScreen;
+  const { mine, other } = rulesForTrack(result.rules, track);
+  const index = new Map(result.rules.map((r, i) => [r, i]));
   const toggleRow = (i: number, f: RuleFamily) => {
     const next = new Set(open);
     if (next.has(i)) next.delete(i);
@@ -106,30 +126,26 @@ export function RulesSection() {
     }
     setOpen(next);
   };
+  const otherTrack = track === 'tower' ? 'lowrise' : 'tower';
   return (
     <section className="section" aria-labelledby="rules-heading">
       <div className="section-head">
-        <h2 id="rules-heading" className="section-title">Rules that apply</h2>
-        <span className="section-aside">{result.rules.length} rules</span>
+        <h2 id="rules-heading" className="section-title">Rules for the {TRACK_LABEL[track].toLowerCase()}</h2>
+        <span className="section-aside">{mine.length} rules</span>
       </div>
-      <RuleLegend />
-      <p className="field-hint" aria-live="polite">
-        {family && isMapFamily(family) ? `${FAMILY_MAP_TEXT[family]} Select it again to clear.` : 'Pick a colour or open a rule to see on the map what it removed.'}
-      </p>
-      {groups.map((g) => (
-        <div key={g.family} className="rule-group" data-rule={g.family}>
-          <h3 className="rule-group-title">
-            <span className="legend-swatch" aria-hidden="true" />
-            {g.label}
-          </h3>
-          <ul className="rule-list">
-            {g.rows.map((row) => {
-              const i = indexOf.get(row) ?? 0;
-              return <RuleItem key={i} uid={String(i)} row={row} open={open.has(i)} onToggle={() => toggleRow(i, g.family)} />;
-            })}
-          </ul>
-        </div>
-      ))}
+      <RuleGroups rows={mine} index={index} open={open} onToggle={toggleRow} />
+      {other.length ? (
+        <details className="disclosure sub">
+          <summary className="disclosure-summary">
+            <h3 className="sub-title">
+              Rules for the {TRACK_LABEL[otherTrack].toLowerCase()} only ({other.length})
+            </h3>
+          </summary>
+          <div className="disclosure-body">
+            <RuleGroups rows={other} index={index} open={open} onToggle={toggleRow} />
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }

@@ -2,7 +2,7 @@
 
 import { MODEL, RULES } from '../rules';
 import { roundGrowParts, sectorArea } from './buffer';
-import { difference, intersect, union } from './clip';
+import { difference, intersect, union } from './clipper';
 import { convexHull, cross, dist, dot, isConvexPoly, mul, pointSegDist, polyArea, ringPerimeter, rightNormal, sub, unit } from './geom';
 import type { MPoly, Poly } from './geom';
 import type { Env } from './env';
@@ -29,6 +29,16 @@ export function requiredOpen(env: Env, gfa: number, fmax: number, hrOrXl: boolea
   ];
   return { value: Math.max(...parts.map((q) => q.value)), parts };
 }
+
+/** Which of the open-space rules a part is, with the plain label used everywhere on screen. */
+export function openBasis(env: Env, ruleId: string): { basis: 'perFloorArea' | 'plotShare' | 'largestFloorShare'; label: string } {
+  const p = env.type.params;
+  if (ruleId === 'Z-OSR') return { basis: 'perFloorArea', label: `${fmtPctPlain(env.zone.osr)} of the floor area` };
+  if (ruleId === 'B-OPEN-55') return { basis: 'largestFloorShare', label: `${fmtPctPlain(p.openLargestFloorShare)} of the largest floor` };
+  return { basis: 'plotShare', label: `${fmtPctPlain(ruleId === 'B-OPEN-HR' ? p.openPlotShareHighRise : p.openPlotShareBangkok)} of the plot area` };
+}
+
+const fmtPctPlain = (share: number): string => `${Math.round(share * 10000) / 100}%`;
 
 /** Fire lane width needed from each edge: the lane, from the planned road line, clear of the waterside strip. */
 export function laneClearance(env: Env): number[] {

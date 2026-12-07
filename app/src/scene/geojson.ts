@@ -65,3 +65,16 @@ export function siteGeoJson(bundle: SiteBundle): SiteGeoJson {
 export function lineFeature(coordinates: number[][], properties: Record<string, string | number | boolean>): Feature<LineString> {
   return { type: 'Feature', properties, geometry: { type: 'LineString', coordinates } };
 }
+
+/** The road-name lines with each line passed through `keep` (used to clear names round the plot). */
+export function roadLabelData(roads: FeatureCollection<MultiLineString>, keep: (lines: LngLatLine[]) => LngLatLine[]): FeatureCollection<MultiLineString> {
+  return {
+    type: 'FeatureCollection',
+    features: roads.features.flatMap((f) => {
+      const lines = keep(f.geometry.coordinates as LngLatLine[]);
+      return lines.length ? [{ ...f, geometry: { type: 'MultiLineString' as const, coordinates: lines } }] : [];
+    }),
+  };
+}
+
+type LngLatLine = [number, number][];

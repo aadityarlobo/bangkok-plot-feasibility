@@ -97,13 +97,19 @@ function checkResult(pts: [number, number][], r: EngineResult): void {
     });
   }
   for (const d of r.designs) {
+    // Offered means exactly "every pass/fail row passes" (break-test defect 3): no design is available and invalid.
+    expect(d.available, `design ${d.id} available but not valid: ${d.reasons.join(' ')}`).toBe(d.valid);
     if (!d.available) {
       expect(d.reasons.length, `${d.id} unavailable without a reason`).toBeGreaterThan(0);
       continue;
     }
+    expect(d.limit, `design ${d.id} without a limit`).not.toBeNull();
+    expect(d.limit?.unusedArea).toBe(Math.max(0, r.tracks[d.track].cap - d.floorArea));
     // Every built design passes every pass/fail row of its own checklist.
     const failed = d.checklist.filter((c) => c.pass === false).map((c) => `${c.label}: ${c.provided} ${c.note}`);
     expect(failed, `design ${d.id} fails its own checklist`).toEqual([]);
+    // A tower-track design offered beside an offered low-rise design is a real tower (defect 8).
+    if (d.track === 'tower' && r.designs.some((x) => x.track === 'lowrise' && x.available)) expect(d.highRise || d.extraLarge, `${d.id} small tower offered`).toBe(true);
     // Floor area never exceeds the cap of its track.
     expect(d.floorArea).toBeLessThanOrEqual(r.tracks[d.track].cap);
     // Totals equal the sum of the displayed rows.
@@ -115,7 +121,45 @@ function checkResult(pts: [number, number][], r: EngineResult): void {
       expect(insidePlot(pts, f.polygons), `design ${d.id} floor ${f.level} leaves the plot`).toBe(true);
     }
   }
+  // The low-rise track is allowed exactly when C is offered, and D never blames an offered C.
+  const c = r.designs.find((x) => x.id === 'C');
+  const dd = r.designs.find((x) => x.id === 'D');
+  if (c && dd) {
+    expect(r.tracks.lowrise.allowed).toBe(c.available);
+    if (c.available) expect(dd.reasons.join(' ')).not.toMatch(/C does not fit|C is not available/);
+  }
 }
+
+/**
+ * The break tester's features (defect 3): one road key on several separate runs, planned widenings, narrow
+ * waterways and widths on the thresholds (9.99, 10, 17.99, 18).
+ */
+const testerSettings = fc.record({
+  width: fc.constantFrom(9.99, 10, 12, 17.99, 18),
+  planned: fc.option(fc.constantFrom(12, 16, 20), { nil: null }),
+  roadEdges: fc.array(fc.integer({ min: 0, max: 40 }), { minLength: 1, maxLength: 3 }),
+  waterEdges: fc.array(fc.integer({ min: 0, max: 40 }), { maxLength: 3 }),
+  water: fc.constantFrom(5, 9.9, 10, 30),
+  floorHeight: fc.constantFrom(2.8, 3.2, 4.5),
+  roofAllowance: fc.constantFrom(0, 1.2, 6),
+  bonus: fc.constantFrom<[0 | 10 | 20, 'none' | 'green']>([0, 'none'], [10, 'green'], [20, 'green']),
+  office: fc.boolean(),
+});
+type TesterSettings = typeof testerSettings extends fc.Arbitrary<infer T> ? T : never;
+
+function testerInput(pts: [number, number][], s: TesterSettings): EngineInput {
+  const n = pts.length;
+  const edges: ResolvedEdge[] = pts.map(() => neighbour());
+  for (const i of s.waterEdges) edges[i % n] = water(s.water);
+  for (const i of s.roadEdges) edges[i % n] = road(s.width, 'r0', 'Main road', s.planned);
+  return makeInput(pts, edges, { floorHeight: s.floorHeight, roofAllowance: s.roofAllowance, bonusPct: s.bonus[0], bonusRoute: s.bonus[1], buildingType: s.office ? 'office' : 'condo' });
+}
+
+/** The tester's 12-corner plot, in the form the generator above produces (edge 1 and 6 on one road). */
+const TESTER_12: [[number, number][], TesterSettings] = [
+  [[114.602, 0], [118.903, 107.061], [28, 48.497], [0, 100.658], [-54.862, 95.024], [-65.215, 37.652], [-56, 0], [-65.219, -37.654], [-55.476, -96.087], [0, -56], [32.931, -57.039], [72.681, -23.616]].map(([x, y]): [number, number] => [x, y]),
+  { width: 9.99, planned: 16, roadEdges: [1, 6], waterEdges: [4, 9, 10], water: 5, floorHeight: 3.2, roofAllowance: 1.2, bonus: [0, 'none'], office: false },
+];
 
 const valid = (pts: [number, number][]): boolean => pts.length >= 3 && Math.abs(ringSignedArea(pts)) > 1 && !selfCrossing(pts);
 
@@ -144,4 +188,18 @@ describe('random plots', () => {
   run('thin plots', thinPlot, 25);
   run('tiny plots', tinyPlot, 20);
   run('30-corner plots', dentedPlot(30, 30), 10);
+  it(
+    "the break tester's features: split road runs, planned widenings, 5 m waterways, threshold widths",
+    () => {
+      fc.assert(
+        fc.property(dentedPlot(6, 14).filter(valid), testerSettings, (pts, s) => {
+          const r = evaluate(testerInput(pts, s), SITE);
+          expect(['ok', 'invalid']).toContain(r.status);
+          checkResult(pts, r);
+        }),
+        { seed: SEED, numRuns: 40, endOnFailure: true, examples: [TESTER_12] },
+      );
+    },
+    600000,
+  );
 });

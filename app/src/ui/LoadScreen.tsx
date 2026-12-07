@@ -14,7 +14,9 @@ export function LoadScreen({ load }: { load: SiteLoad }) {
             <div className="progress" role="progressbar" aria-label="Site data loaded" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(load.progress.fraction * 100)}>
               <span style={{ transform: `scaleX(${load.progress.fraction})` }} />
             </div>
-            <p className="load-sub num">{(load.progress.bytes / 1_048_576).toFixed(1)} MB of buildings, roads and zones</p>
+            <p className="load-sub num">
+              {load.progress.bytes >= 100_000 ? `${(load.progress.bytes / 1_048_576).toFixed(1)} MB of buildings, roads and zones` : 'Buildings, roads and zones'}
+            </p>
           </>
         ) : (
           <>

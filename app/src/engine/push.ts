@@ -33,6 +33,8 @@ function pushChecked(result: EngineResult, designId: Design['id'], push: PushReq
   const plates: Poly[] = base.floors.map((f) => f.polygons[0].map((r) => r.map(toLocal)));
   const count = Math.max(1, base.floorsCount + (Number.isFinite(push.floorsDelta) ? Math.round(push.floorsDelta) : 0));
   const scale = Math.min(MODEL.plateScaleMax, Math.max(MODEL.plateScaleMin, Number.isFinite(push.plateScale) ? push.plateScale : 1));
+  // A push that changes nothing is the offered design itself, not a rebuild from its rounded outlines.
+  if (count === base.floorsCount && Math.abs(scale - 1) < 1e-9) return base;
   const centre = ringCentroid(plates[0][0]);
   const floors = Array.from({ length: count }, (_, k) => scalePoly(plates[Math.min(k, plates.length - 1)], centre, scale));
   const hm = heightModel(env.ctx, polyPoints(floors[0]).length ? mpolyPoints(floors) : env.ctx.ring);
@@ -42,7 +44,7 @@ function pushChecked(result: EngineResult, designId: Design['id'], push: PushReq
     track: base.track,
     floors,
     podiumFloors: Math.min(base.podiumFloors, count),
-    limit: null,
+    stop: null,
     hm,
     reasons: [],
     notes: [],

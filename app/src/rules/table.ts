@@ -126,7 +126,7 @@ export const RULES = {
     family: 'setback',
     label: 'Planned road line',
     statement: 'Where the plan widens a road, setbacks and the fire lane are measured from the planned road line. The frontage width tests and the height slope keep the existing width (our cautious reading).',
-    source: { document: `${PLAN}; ${MR33}`, clause: 'Plan clause 36; MR 33 clause 3 paragraph 3; plan roads ข๓๘ and ข๔๑ (16 m)', thai: null, english: 'The planned line of a plan road counts as the road line for building-control setbacks.', url: URL_PLAN },
+    source: { document: `${PLAN}; ${MR33}`, clause: 'Plan clause 36; MR 33 clause 3 paragraph 3; plan roads ข38 and ข41 (16 m)', thai: null, english: 'The planned line of a plan road counts as the road line for building-control setbacks.', url: URL_PLAN },
     verification: 'legal text',
     params: {},
   },

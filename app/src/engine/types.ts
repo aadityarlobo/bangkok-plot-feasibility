@@ -144,11 +144,85 @@ export interface TrackResult {
   heightAtSetbackLine: { roadKey: string; roadName: string | null; height: number }[];
   /** Rule ids that limit this track's building. */
   binding: string[];
+  /** What limits this track's fill design; null when the track is not allowed. */
+  limit: Limit | null;
+  /** Road that governs the height on a corner plot (wider-road mode), or null. */
+  governingRoadKey: string | null;
 }
 
 export interface LevelRegion {
   level: number;
+  /** Floor level base and top, metres above ground (0.1 m), so nothing has to be looked up from slices. */
+  base: number;
+  top: number;
   polygons: LngLatMulti;
+}
+
+/** What stops a design or a track. */
+export type LimitKind =
+  | 'cap'
+  | 'slope'
+  | 'minPlate'
+  | 'openSpace'
+  | 'planted'
+  | 'facade'
+  | 'lowriseCeiling'
+  | 'area30k'
+  | 'officeUse'
+  | 'setbacks';
+
+export interface Limit {
+  kind: LimitKind;
+  /** The rule that sets the limit (kept out of the sentence). */
+  ruleId: string;
+  /** A finished plain sentence with the numbers, ready for the screen. */
+  sentence: string;
+  /** Displayed floor area cap minus displayed floor area, whole sq m (never negative). */
+  unusedArea: number;
+}
+
+/** Which of the three open-space rules sets the requirement. */
+export type OpenSpaceBasis = 'perFloorArea' | 'plotShare' | 'largestFloorShare';
+
+export interface OpenSpaceFacts {
+  /** Whole sq m. */
+  required: number;
+  provided: number;
+  basis: OpenSpaceBasis;
+  /** Plain label for the basis, the same on the checklist and the summary, e.g. "30% of the plot area". */
+  basisLabel: string;
+  /** The rule that sets the requirement (not for display). */
+  ruleId: string;
+}
+
+export interface UsableArea {
+  /** Parking floor area counted inside the floor area (0 when parking does not count), whole sq m. */
+  parkingArea: number;
+  /** Floor area minus parking area, whole sq m. */
+  netArea: number;
+  /** Assumed sellable or lettable share of the net area, 0..1. */
+  share: number;
+  /** Net area times the share, whole sq m. */
+  sellable: number;
+  /** "sellable" or "lettable". */
+  word: string;
+  /** Plain sentence showing the arithmetic. */
+  sentence: string;
+}
+
+export interface LabelledHeight {
+  value: number;
+  label: string;
+}
+
+export interface BonusFacts {
+  /** Bonus percentage applied to the cap. */
+  pct: number;
+  route: string;
+  /** Extra floor area the bonus adds to the cap, whole sq m. */
+  extraArea: number;
+  /** Finished sentence stating the condition the bonus depends on. */
+  condition: string;
 }
 
 /** What each rule family removed, for drawing. */
@@ -215,8 +289,19 @@ export interface Design {
   saleableArea: number;
   saleableWord: string;
   podiumFloors: number;
-  /** What stopped the design: the floor area cap, or the height (slope, minimum plate, or 23 m for low-rise); null for D and pushes. */
-  limit: 'cap' | 'height' | null;
+  /** What stopped the design, precisely; null only when the design is not available. */
+  limit: Limit | null;
+  /** Legacy coarse form of limit: the cap, or anything else; null for D and pushes. */
+  limitKind: 'cap' | 'height' | null;
+  /** Ground kept planted (lon/lat, rounded). */
+  plantedPolygons: LngLatMulti;
+  /** Ground kept open: the plot minus the ground plate. */
+  openPolygons: LngLatMulti;
+  /** Fire lane ground (empty when there is none). */
+  fireLanePolygons: LngLatMulti;
+  usable: UsableArea;
+  openSpace: OpenSpaceFacts;
+  heights: { roofDeck: LabelledHeight; withRoof: LabelledHeight };
   checklist: CheckRow[];
   notes: string[];
 }
@@ -234,6 +319,10 @@ export interface EngineResult {
   rules: RuleRow[];
   tracks: Record<TrackId, TrackResult> | null;
   attribution: Attribution | null;
+  /** Attribution for both tracks (attribution above is the main track's, kept for older readers). */
+  attributionByTrack: Record<TrackId, Attribution> | null;
+  /** Floor area bonus, when one is claimed. */
+  bonus: BonusFacts | null;
   designs: Design[];
 }
 

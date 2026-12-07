@@ -2,12 +2,12 @@
 // the side farthest from the primary road (a cut parallel to it, found by bisection) until open space,
 // planted share and the facade rule all pass, nothing above overhangs the ground plate, and the last floor
 // is trimmed from the road side so the total lands on the cap. Every finished design is then re-checked
-// by checks.ts; a design that still fails a row is reported as not valid rather than silently offered.
+// by checks.ts; a design that still fails a row after the retries in tracks.ts is not offered, with its reason.
 
 import { MODEL, RULES } from '../rules';
-import { union, intersect } from './clip';
+import { intersect } from './clipper';
 import type { Cap, Env } from './env';
-import { areaHalfPlane, bboxOf, clipConvex, clipRingHalfPlane, convexHull, dot, isConvexPoly, leftNormal, mul, polyArea, add, sub } from './geom';
+import { areaHalfPlane, bboxOf, clipConvex, clipRingHalfPlane, convexHull, dot, isConvexPoly, leftNormal, mul, polyArea, ringSignedArea, add, sub } from './geom';
 import type { MPoly, Poly, Pt, Ring } from './geom';
 import { classify, facade, laneHullArea, requiredOpen } from './measure';
 import { erode, followPiece, largestPiece, openPlate } from './morph';
@@ -115,6 +115,19 @@ interface Candidate {
   potential: number[];
 }
 
+/** The same candidate for the same cut, built once (a search reads its final cut again). */
+function memoAt(f: (t: number) => Candidate): (t: number) => Candidate {
+  const seen = new Map<number, Candidate>();
+  return (t) => {
+    let c = seen.get(t);
+    if (!c) {
+      c = f(t);
+      seen.set(t, c);
+    }
+    return c;
+  };
+}
+
 function lazy(f: () => Poly | null): () => Poly | null {
   let done = false;
   let v: Poly | null = null;
@@ -129,39 +142,49 @@ function lazy(f: () => Poly | null): () => Poly | null {
 
 const fromPoly = (g: Poly | null, potential: number[]): Candidate => ({ area: g ? polyArea(g) : 0, outline: g ? g[0] : null, ground: () => g, potential });
 
-/** Open space, planted share and facade for a candidate, on exact values with the displayed rounding applied. */
-function candidateOk(env: Env, c: Candidate, cap: Cap, minPlate: number): boolean {
-  if (!c.outline || c.area <= 0) return true;
+/** What trims a ground plate from the rear. */
+export type TrimCause = 'openSpace' | 'planted' | 'facade';
+
+/** Open space, planted share and facade for a candidate, on exact values with the displayed rounding applied: the first that fails, or null. */
+function candidateFail(env: Env, c: Candidate, cap: Cap, minPlate: number): TrimCause | null {
+  if (!c.outline || c.area <= 0) return null;
   const rows = fillRows(c.potential, cap, minPlate);
   const m = rows.areas.length;
-  if (m === 0) return true;
+  if (m === 0) return null;
   const fmax = Math.max(...rows.areas);
   const cls = classify(m * env.input.floorHeight, rows.disp, areaR(fmax));
   const big = cls.highRise || cls.extraLarge;
   const req = requiredOpen(env, Math.max(rows.disp, rows.exact), Math.max(fmax, areaR(fmax)), big).value;
   const open = env.plotArea - c.area;
-  if (open < req || areaR(open) < areaUp(req)) return false;
+  if (open < req || areaR(open) < areaUp(req)) return 'openSpace';
   const planted = big && !env.input.fireLanePlanted ? env.plotArea - laneHullArea([convexHull(c.outline)]) : open;
   const preq = env.zone.plantedShare * req;
   // Half a square metre in hand covers the polygon lane band, which is clipped to the plot.
-  if (planted < preq + 0.5 || areaR(planted) < areaUp(preq)) return false;
+  if (planted < preq + 0.5 || areaR(planted) < areaUp(preq)) return 'planted';
   const g = c.ground();
-  return g !== null && facade(env, g).pass;
+  return g !== null && facade(env, g).pass ? null : 'facade';
+}
+
+interface Trim {
+  t: number;
+  /** Why the plate is cut back from its full depth, or null when it is not. */
+  cause: TrimCause | null;
 }
 
 /** Largest t (least trimmed) whose candidate passes; null when even a sliver fails or the plate is too small. */
-function searchTrim(env: Env, evalAt: (t: number) => Candidate, range: [number, number], cap: Cap, minPlate: number, convex: boolean): number | null {
+function searchTrim(env: Env, evalAt: (t: number) => Candidate, range: [number, number], cap: Cap, minPlate: number, convex: boolean): Trim | null {
   const [lo0, hi0] = range;
-  if (candidateOk(env, evalAt(hi0), cap, minPlate)) return hi0;
+  const cause = candidateFail(env, evalAt(hi0), cap, minPlate);
+  if (cause === null) return { t: hi0, cause: null };
   let lo = lo0;
   let hi = hi0;
   // Non-convex plates need a clipping call per step; 20 steps still resolve the cut to well under a millimetre per 100 m.
   for (let i = 0, n = convex ? BISECT : BISECT / 2; i < n; i++) {
     const mid = (lo + hi) / 2;
-    if (candidateOk(env, evalAt(mid), cap, minPlate)) lo = mid;
+    if (candidateFail(env, evalAt(mid), cap, minPlate) === null) lo = mid;
     else hi = mid;
   }
-  return evalAt(lo).area >= minPlate ? lo : null;
+  return evalAt(lo).area >= minPlate ? { t: lo, cause } : null;
 }
 
 /**
@@ -208,12 +231,31 @@ function trimFront(env: Env, p: Poly, target: number): Poly | null {
   return clipAbove(env, p, hi);
 }
 
+/** Why the slices a design is built from run out before the cap. */
+export interface StackEnd {
+  end: 'slope' | 'lowriseCeiling' | 'setbacks';
+  rule: string;
+}
+
+/** What stopped a design, as the drafts know it; checks.ts turns it into the shown limit. */
+export interface Stop {
+  /** The floor area cap ended the stack. */
+  capped: boolean;
+  /** With the cap reached, the remainder too small for another floor (whole sq m), else 0. */
+  shortOfCap: number;
+  /** The ground plate was cut back from the rear, and why. */
+  trim: TrimCause | null;
+  /** What ended the stack when the cap did not. */
+  end: StackEnd | null;
+  /** D: open space kept by choice. */
+  choice: boolean;
+}
+
 export interface Draft {
   floors: Poly[];
   gfaDisp: number;
   podiumFloors: number;
-  /** What ended the stack: the floor area cap, or the plates (height slope, minimum plate, 23 m on the low-rise track). */
-  limit: 'cap' | 'height' | null;
+  stop: Stop | null;
   notes: string[];
 }
 
@@ -245,7 +287,7 @@ function cutTo(ground: Poly, slice: Poly, below: Poly): Poly | null {
 }
 
 /** Final floors from per-floor plates: fill to the cap, trimming the last floor from the road side. */
-function finishFill(env: Env, plates: Poly[], cap: Cap, minPlate: number, notes: string[]): Draft {
+function finishFill(env: Env, plates: Poly[], cap: Cap, minPlate: number, notes: string[], trim: TrimCause | null, end: StackEnd): Draft {
   const rows = fillRows(plates.map(polyArea), cap, minPlate);
   const floors = plates.slice(0, rows.areas.length);
   if (rows.trimmedLast && floors.length) {
@@ -254,9 +296,11 @@ function finishFill(env: Env, plates: Poly[], cap: Cap, minPlate: number, notes:
     if (t && polyArea(t) >= minPlate) floors[last] = t;
     else floors.pop();
   }
-  const leftover = cap.disp - floors.reduce((s, p) => s + areaR(polyArea(p)), 0);
-  if (leftover > 0 && leftover < minPlate && floors.length === plates.length) notes.push(`The last ${leftover} sq m are below the minimum plate of ${minPlate} sq m and are left unbuilt.`);
-  return { floors, gfaDisp: floors.reduce((s, p) => s + areaR(polyArea(p)), 0), podiumFloors: 0, limit: rows.capped ? 'cap' : 'height', notes };
+  const gfaDisp = floors.reduce((s, p) => s + areaR(polyArea(p)), 0);
+  const leftover = cap.disp - gfaDisp;
+  const short = rows.capped && !rows.trimmedLast && leftover >= 1 && leftover < minPlate ? leftover : 0;
+  if (short > 0) notes.push(`The last ${fmtInt(short)} sq m below the cap are less than the minimum plate of ${minPlate} sq m and are left unbuilt.`);
+  return { floors, gfaDisp, podiumFloors: 0, stop: { capped: rows.capped, shortOfCap: short, trim, end: rows.capped ? null : end, choice: false }, notes };
 }
 
 /** A and C: every slice from the ground up, trimmed for open space, planted share and facade, to the cap. */
@@ -267,25 +311,42 @@ export interface Prepared {
   build: Builder;
   /** Displayed floor area the trimmed stack reaches, before clean-up. */
   gfa: number;
+  /** Depth range of the plate and the cut found, so a failed re-check can search further back. */
+  range: [number, number] | null;
+  t: number;
 }
 
-export function fillDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number): Prepared | string {
+/** Plain words for what trims a plate, for notes and sentences. */
+export const TRIM_WORDS: Record<TrimCause, string> = {
+  openSpace: 'open space',
+  planted: 'planted ground',
+  facade: 'the road-facing line rule',
+};
+
+export function fillDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, end: StackEnd): Prepared | string {
   if (!slices.length) return 'No floor plate of the minimum size fits.';
-  const evalAt = (t: number): Candidate => {
+  const evalAt = memoAt((t: number): Candidate => {
     const h = below(env, t);
     const potential = slices.map((p) => areaHalfPlane(p, h.n, h.c));
     const outline = clipRingHalfPlane(slices[0][0], h.n, h.c);
     return { area: potential[0], outline: outline.length >= 3 ? outline : null, ground: lazy(() => clipBelow(env, slices[0], t)), potential };
-  };
+  });
   const range = depthRange(env, slices[0]);
-  const t0 = searchTrim(env, evalAt, range, cap, minPlate, slices.every(isConvexPoly));
-  if (t0 === null) return 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
-  return { build: (shift) => buildFill(env, slices, cap, minPlate, range, t0 - shift), gfa: fillRows(evalAt(t0).potential, cap, minPlate).disp };
+  const found = searchTrim(env, evalAt, range, cap, minPlate, slices.every(isConvexPoly));
+  if (found === null) return 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
+  return {
+    build: (shift) => buildFill(env, slices, cap, minPlate, range, found.t - shift, found.cause, end),
+    gfa: fillRows(evalAt(found.t).potential, cap, minPlate).disp,
+    range,
+    t: found.t,
+  };
 }
 
-function buildFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, range: [number, number], t: number): Draft | string {
+function buildFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, range: [number, number], t: number, cause: TrimCause | null, end: StackEnd): Draft | string {
   const notes: string[] = [];
-  if (t < range[1] - MODEL.checkTolerance) notes.push(`Ground plate trimmed ${h1(range[1] - t)} m from the rear for open space, planting or the road-facing line.`);
+  const trimmed = t < range[1] - MODEL.checkTolerance;
+  const trim = trimmed ? (cause ?? 'facade') : null;
+  if (trim) notes.push(`Ground plate trimmed ${h1(range[1] - t)} m from the rear for ${TRIM_WORDS[trim]}.`);
   // The ground plate is opened; each floor above is that plate cut by its own slice (slices nest, so floors do).
   const ground = cleanStack([clipBelow(env, slices[0], t)], minPlate)[0];
   const plates: Poly[] = [];
@@ -298,10 +359,17 @@ function buildFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, range: 
     plates.push(plate);
   }
   if (!plates.length) return 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
-  return finishFill(env, plates, cap, minPlate, notes);
+  return finishFill(env, plates, cap, minPlate, notes, trim, end);
 }
 
-/** Swept podium: the tower plate pushed toward the road, inside the ground slice. */
+/**
+ * Swept podium: the tower plate pushed toward the road, inside the ground slice. The tower lies inside the
+ * ground slice and is pushed farther than the slice is deep, so within the slice the swept plate is exactly
+ * the region on the road side of the tower's deepest outline: on each line across the plot running toward
+ * the road, everything up to the tower's deepest point on that line. That outline (the "skyline") changes
+ * only at the tower's corners, because a simple outline's edges never cross, so it is built directly and cut
+ * to the slice in one clipping call instead of a union of one long quad per edge.
+ */
 function podiumOf(env: Env, ground: Poly, tower: Poly): Poly | null {
   const box = bboxOf(ground[0]);
   const reach = Math.hypot(box.maxX - box.minX, box.maxY - box.minY) + MODEL.openingRadius;
@@ -311,12 +379,78 @@ function podiumOf(env: Env, ground: Poly, tower: Poly): Poly | null {
     const r = clipConvex(ground[0], hull);
     return r.length >= 3 ? [r] : null;
   }
-  const quads: MPoly = tower[0].map((a, i, ring) => {
-    const b = ring[(i + 1) % ring.length];
-    return [[a, b, add(b, v), add(a, v)]];
-  });
-  const swept = union([tower], [tower.map((r) => r.map((q) => add(q, v)))], quads);
-  return largestPiece(intersect(swept, [ground]));
+  const piece = largestPiece(intersect([[skyline(env, tower, reach)]], [ground]));
+  // Where the tower's outline runs along the slice's edge the cut leaves corners a fraction of a millimetre
+  // off a straight line; drop them so a straight podium edge stays straight (and a convex podium convex).
+  return piece ? piece.map((r) => dropCollinear(r, MODEL.snap)) : null;
+}
+
+/** Remove vertices closer than tol to the line through their neighbours (repeated until none is left). */
+function dropCollinear(r: Ring, tol: number): Ring {
+  let ring = r;
+  for (let changed = true; changed && ring.length > 3; ) {
+    changed = false;
+    for (let i = 0; i < ring.length && ring.length > 3; i++) {
+      const a = ring[(i + ring.length - 1) % ring.length];
+      const b = ring[(i + 1) % ring.length];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l > 0 && Math.abs((b[0] - a[0]) * (ring[i][1] - a[1]) - (b[1] - a[1]) * (ring[i][0] - a[0])) / l < tol) {
+        ring = ring.filter((_, k) => k !== i);
+        changed = true;
+      }
+    }
+  }
+  return ring;
+}
+
+/** The region of points whose depth is at most the tower's deepest depth on their cross line (see podiumOf). */
+function skyline(env: Env, tower: Poly, reach: number): Ring {
+  const side = leftNormal(env.inward);
+  const toUV = (p: Pt): Pt => [dot(sub(p, env.origin), side), dot(sub(p, env.origin), env.inward)];
+  const fromUV = (q: Pt): Pt => add(env.origin, add(mul(side, q[0]), mul(env.inward, q[1])));
+  const segs: [Pt, Pt][] = [];
+  for (const r of tower) {
+    const uv = r.map(toUV);
+    for (let i = 0; i < uv.length; i++) {
+      const a = uv[i];
+      const b = uv[(i + 1) % uv.length];
+      if (Math.abs(a[0] - b[0]) > 1e-12) segs.push(a[0] < b[0] ? [a, b] : [b, a]);
+    }
+  }
+  const xs = [...new Set(tower.flatMap((r) => r.map((p) => toUV(p)[0])))].sort((p, q) => p - q);
+  let lowV = Infinity;
+  for (const r of tower) for (const p of r) lowV = Math.min(lowV, toUV(p)[1]);
+  const at = (s: [Pt, Pt], x: number): number => s[0][1] + ((s[1][1] - s[0][1]) * (x - s[0][0])) / (s[1][0] - s[0][0]);
+  const top: Pt[] = [];
+  for (let j = 0; j + 1 < xs.length; j++) {
+    const x0 = xs[j];
+    const x1 = xs[j + 1];
+    if (x1 - x0 < 1e-12) continue;
+    const xm = (x0 + x1) / 2;
+    let best: [Pt, Pt] | null = null;
+    let bestY = -Infinity;
+    for (const s of segs) {
+      if (s[0][0] > xm || s[1][0] < xm) continue;
+      const y = at(s, xm);
+      if (y > bestY) {
+        bestY = y;
+        best = s;
+      }
+    }
+    if (!best) continue;
+    top.push([x0, at(best, x0)], [x1, at(best, x1)]);
+  }
+  const floor = lowV - reach;
+  const ring: Pt[] = [];
+  for (const p of top) {
+    const last = ring[ring.length - 1];
+    if (!last || Math.abs(last[0] - p[0]) > 1e-12 || Math.abs(last[1] - p[1]) > 1e-12) ring.push(p);
+  }
+  // Depth grows inward, so the region "up to the deepest point" lies below the top chain in (u, depth).
+  // Counter-clockwise in (u, depth): bottom left to bottom right, then the top chain from right to left.
+  const out: Pt[] = [[xs[0], floor], [xs[xs.length - 1], floor], ...ring.slice().reverse()];
+  const world = out.map(fromUV);
+  return ringSignedArea(world) >= 0 ? world : world.reverse();
 }
 
 /**
@@ -328,35 +462,53 @@ function podiumOf(env: Env, ground: Poly, tower: Poly): Poly | null {
 export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number): Prepared | string {
   if (!slices.length) return 'No floor plate of the minimum size fits.';
   const order = slices.map((p, k) => ({ n: k + 1, ub: (k + 1) * polyArea(p) })).sort((a, b) => b.ub - a.ub || b.n - a.n);
-  let best: { n: number; t: number; podium: boolean; gfa: number } | null = null;
-  for (const { n, ub } of order) {
-    if (best && (best.gfa >= cap.disp ? ub < cap.disp : ub <= best.gfa)) continue;
+  type Best = { n: number; t: number; podium: boolean; gfa: number; cause: TrimCause | null; range: [number, number] };
+  const groundConvex = isConvexPoly(slices[0]);
+  /** Search the plate at level n (without, then with, a podium); returns it if it beats the best so far, else the best. */
+  const tryLevel = (n: number, best: Best | null): Best | null => {
     const tower = slices[n - 1];
     const range = depthRange(env, tower);
     for (const podium of [false, true]) {
       if (podium && n === 1) continue;
-      const evalAt = (t: number): Candidate => {
+      const evalAt = memoAt((t: number): Candidate => {
         const tp = clipBelow(env, tower, t);
         if (!tp) return fromPoly(null, []);
         const at = polyArea(tp);
         if (!podium) return fromPoly(tp, Array.from({ length: n }, () => at));
         const g = podiumOf(env, slices[0], tp);
         return fromPoly(g, [g ? polyArea(g) : 0, ...Array.from({ length: n - 1 }, () => at)]);
-      };
-      const t = searchTrim(env, evalAt, range, cap, minPlate, isConvexPoly(tower) && isConvexPoly(slices[0]));
-      if (t === null) continue;
-      const gfa = fillRows(evalAt(t).potential, cap, minPlate).disp;
+      });
+      const found = searchTrim(env, evalAt, range, cap, minPlate, isConvexPoly(tower) && groundConvex);
+      if (found === null) continue;
+      const gfa = fillRows(evalAt(found.t).potential, cap, minPlate).disp;
       const better = !best || (gfa >= cap.disp && best.gfa >= cap.disp ? n > best.n : gfa > best.gfa || (gfa === best.gfa && n > best.n));
-      if (better) best = { n, t, podium, gfa };
-      break;
+      return better ? { n, t: found.t, podium, gfa, cause: found.cause, range } : best;
+    }
+    return best;
+  };
+  let best: Best | null = null;
+  let i = 0;
+  for (; i < order.length; i++) {
+    if (best && best.gfa >= cap.disp) break;
+    if (best && order[i].ub <= best.gfa) continue;
+    best = tryLevel(order[i].n, best);
+  }
+  // Once a plate reaches the cap, only a taller tower that also reaches it can replace it, and which one wins
+  // does not depend on the order tried: so the rest are tried tallest first and the first to reach the cap wins.
+  if (best && best.gfa >= cap.disp) {
+    const atCap = best;
+    const rest = order.slice(i).filter((c) => c.ub >= cap.disp && c.n > atCap.n).sort((a, b) => b.n - a.n);
+    for (const c of rest) {
+      best = tryLevel(c.n, atCap);
+      if (best !== atCap) break;
     }
   }
   if (!best) return 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
   const found = best;
-  return { build: (shift) => buildSlim(env, slices, cap, minPlate, found, found.t - shift), gfa: found.gfa };
+  return { build: (shift) => buildSlim(env, slices, cap, minPlate, found, found.t - shift), gfa: found.gfa, range: found.range, t: found.t };
 }
 
-function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: { n: number; podium: boolean }, t: number): Draft | string {
+function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: { n: number; podium: boolean; cause: TrimCause | null; range: [number, number] }, t: number): Draft | string {
   const tower = clipBelow(env, slices[best.n - 1], t);
   if (!tower) return 'No floor plate of the minimum size fits.';
   const notes: string[] = [];
@@ -367,7 +519,8 @@ function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: {
   }
   const clean = cleanStack(plates, minPlate);
   if (!clean.length) return 'No floor plate of the minimum size fits.';
-  const draft = finishFill(env, clean, cap, minPlate, notes);
+  const trim = t < best.range[1] - MODEL.checkTolerance ? (best.cause ?? 'facade') : null;
+  const draft = finishFill(env, clean, cap, minPlate, notes, trim, { end: 'slope', rule: 'B-HEIGHT' });
   return { ...draft, podiumFloors: best.podium ? 1 : 0 };
 }
 
@@ -381,7 +534,8 @@ export function insetDraft(env: Env, cFloors: Poly[], minPlate: number): Draft |
     return e ? polyArea(e) : 0;
   };
   const gap = (d: number): number => env.plotArea - groundAt(d) - target;
-  if (gap(0) >= 0) return { floors: cFloors, gfaDisp: cFloors.reduce((s, p) => s + areaR(polyArea(p)), 0), podiumFloors: 0, limit: null, notes: [] };
+  const choice: Stop = { capped: false, shortOfCap: 0, trim: null, end: null, choice: true };
+  if (gap(0) >= 0) return { floors: cFloors, gfaDisp: cFloors.reduce((s, p) => s + areaR(polyArea(p)), 0), podiumFloors: 0, stop: choice, notes: [] };
   const box = bboxOf(cFloors[0][0]);
   const hi = smallestFeasible(gap, 0, Math.max(box.maxX - box.minX, box.maxY - box.minY) / 2);
   if (hi === null) return 'Insetting C cannot reach the open space target.';
@@ -399,7 +553,7 @@ export function insetDraft(env: Env, cFloors: Poly[], minPlate: number): Draft |
     floors: plates,
     gfaDisp: plates.reduce((s, p) => s + areaR(polyArea(p)), 0),
     podiumFloors: 0,
-    limit: null,
+    stop: choice,
     notes: [`Every plate of C inset by ${h1(hi)} m to leave at least ${fmtInt(areaUp(target))} sq m open.`],
   };
 }

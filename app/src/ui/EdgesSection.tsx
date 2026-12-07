@@ -1,4 +1,5 @@
-// The plot's edges: length, and whether each faces a road, a neighbour or a waterway.
+// The plot's edges, one row each: colour mark, length, what it faces, and for road edges the road and the
+// width in use. Auto-detected kinds carry a quiet "auto"; waterway edges ask for the waterway's width.
 
 import { useEffect, useRef } from 'react';
 import type { EdgeKind } from '../types';
@@ -6,26 +7,13 @@ import type { EdgeDetail } from '../data/resolve';
 import { formatOneDp } from '../data/units';
 import { useCaseStore } from '../state/store';
 import { NumberField } from './controls/NumberField';
-import { Segmented } from './controls/Segmented';
-import { AlertIcon } from './icons';
-import { WATER_PROBLEMS } from './problemCodes';
+import { ChevronIcon } from './icons';
+import { EDGE_PROBLEMS, WATER_PROBLEMS } from './problemCodes';
 import { ProblemNote } from './ProblemNote';
 import { roadTitle } from './roadTitle';
 import { useEdgeDetails } from './useEdgeDetails';
 
-const KIND_OPTIONS = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'road', label: 'Road' },
-  { value: 'neighbour', label: 'Neighbour' },
-  { value: 'waterway', label: 'Water' },
-] as const;
-
-const KIND_WORD: Record<EdgeDetail['kind'], string> = { road: 'road', neighbour: 'neighbour', waterway: 'waterway' };
-
-function autoNote(d: EdgeDetail): string {
-  if (d.kind === 'road') return `Auto: road, ${roadTitle(d)}`;
-  return 'Auto: neighbour, no road runs along this edge';
-}
+const KIND_TEXT: Record<EdgeDetail['kind'], string> = { road: 'Public road', neighbour: 'Neighbour', waterway: 'Waterway' };
 
 function EdgeRow({ d, index, selected }: { d: EdgeDetail; index: number; selected: boolean }) {
   const edge = useCaseStore((s) => s.inputs.edges[d.cornerId]);
@@ -37,33 +25,31 @@ function EdgeRow({ d, index, selected }: { d: EdgeDetail; index: number; selecte
     if (selected) row.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }, [selected]);
 
+  const label = `Edge ${index + 1} faces`;
   return (
     <li ref={row} className={`edge-row${selected ? ' is-selected' : ''}`} data-kind={d.kind} onFocusCapture={() => s().selectEdge(d.cornerId)} onPointerDown={() => s().selectEdge(d.cornerId)}>
       <div className="edge-head">
         <span className="edge-swatch" aria-hidden="true" />
         <span className="edge-name">Edge {index + 1}</span>
         <span className="edge-length num">{formatOneDp(d.length)} m</span>
+        <span className="select">
+          <select aria-label={label} value={value} onChange={(e) => s().setEdgeKind(d.cornerId, e.target.value as EdgeKind)}>
+            <option value="auto">{KIND_TEXT[d.auto ? d.kind : 'neighbour']}, auto</option>
+            <option value="road">{KIND_TEXT.road}</option>
+            <option value="neighbour">{KIND_TEXT.neighbour}</option>
+            <option value="waterway">{KIND_TEXT.waterway}</option>
+          </select>
+          <ChevronIcon />
+        </span>
       </div>
-      <Segmented
-        legend={`Edge ${index + 1} faces`}
-        quietLegend
-        value={value}
-        options={KIND_OPTIONS}
-        onChange={(k) => s().setEdgeKind(d.cornerId, k)}
-        hint={d.auto ? autoNote(d) : d.kind === 'road' ? roadTitle(d) : `Set by hand: ${KIND_WORD[d.kind]}`}
-      />
+      {d.kind === 'road' ? (
+        <p className="edge-road num">
+          {roadTitle(d)}
+          {d.width !== null ? <span className="nowrap">, {formatOneDp(d.width)} m{d.widthSource === 'user' ? ', typed' : ''}</span> : <span className="nowrap">, width needed</span>}
+        </p>
+      ) : null}
       {d.kind === 'waterway' ? (
-        <NumberField
-          label="Waterway width"
-          value={d.width}
-          min={1}
-          max={200}
-          step={0.5}
-          decimals={1}
-          unit="m"
-          required
-          onChange={(w) => s().setWaterWidth(d.cornerId, w)}
-        />
+        <NumberField label="Waterway width" value={d.width} min={1} max={200} step={0.5} decimals={1} unit="m" required onChange={(w) => s().setWaterWidth(d.cornerId, w)} />
       ) : null}
       <ProblemNote codes={WATER_PROBLEMS} edges={[index]} />
     </li>
@@ -74,19 +60,12 @@ export function EdgesSection() {
   const details = useEdgeDetails();
   const selected = useCaseStore((s) => s.selectedEdge);
   if (!details.length) return null;
-  const noRoad = !details.some((d) => d.kind === 'road');
   return (
     <section className="section" aria-labelledby="edges-heading">
       <div className="section-head">
         <h2 id="edges-heading" className="section-title">Edges</h2>
       </div>
-      <p className="field-hint">A private road counts as a neighbour: set its edge to Neighbour.</p>
-      {noRoad ? (
-        <p className="message is-fail" role="alert">
-          <AlertIcon />
-          <span>This plot has no edge on a public road. Pick the edge that faces the road. Back plots follow a different rule that this tool does not cover.</span>
-        </p>
-      ) : null}
+      <ProblemNote codes={EDGE_PROBLEMS} />
       <ol className="edge-list">
         {details.map((d, i) => (
           <EdgeRow key={d.cornerId} d={d} index={i} selected={selected === d.cornerId} />

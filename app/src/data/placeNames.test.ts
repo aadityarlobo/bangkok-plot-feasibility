@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { englishRoadName, stationLabel } from './placeNames';
+import { englishRoadName, latinDigits, shownRoadName, stationLabel } from './placeNames';
 
 describe('road names', () => {
   it('translates the Sukhumvit soi series and named roads', () => {
@@ -20,5 +20,15 @@ describe('station names', () => {
   it('translates known stations and strips the prefix otherwise', () => {
     expect(stationLabel('สถานีพร้อมพงษ์')).toBe('Phrom Phong');
     expect(stationLabel('สถานีใหม่')).toBe('ใหม่');
+  });
+});
+
+describe('shown names and codes', () => {
+  it('falls back to the Thai name and writes plan codes with Latin digits', () => {
+    expect(shownRoadName('ถนนสุขุมวิท 49 (ซอยกลาง)')).toBe('Sukhumvit Soi 49');
+    expect(shownRoadName('ซอยแยกซอยสุขุมวิท 33')).toBe('ซอยแยกซอยสุขุมวิท 33');
+    expect(shownRoadName(null)).toBeNull();
+    expect(latinDigits('ข๔๑')).toBe('ข41');
+    expect(latinDigits('ข๓๘ and 12')).toBe('ข38 and 12');
   });
 });

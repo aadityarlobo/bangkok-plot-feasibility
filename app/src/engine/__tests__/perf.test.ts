@@ -1,22 +1,13 @@
-// Timing of one evaluate() (SPEC 15 target: under 30 ms for a 30-corner plot on a normal laptop).
-// The numbers are printed for the report; the assertion is a generous ceiling so a slow CI machine does not
-// fail the suite, and the target itself is checked against the median on this machine.
+// Timing of one evaluate() (break-test defect 5). Targets, median of 10 warmed runs:
+// an 8-corner plot under 25 ms, the 12-corner dented plot under 60 ms, the 30-corner dented plot under 250 ms.
+// Wall-clock targets only mean something when this file runs alone on a quiet machine, so they are
+// asserted by `npm run perf`. Inside the full suite (files run in parallel) this test asserts only a
+// loose ceiling, ten times the target, to catch a real regression. Measured figures are in the README.
 
 import { describe, expect, it } from 'vitest';
 import { evaluate } from '../evaluate';
-import { SITE, makeInput, neighbour, road, workedExample } from './kit';
-import type { EngineInput } from '../../types';
-
-/** A 30-corner plot: a 40 x 50 m block whose road side is traced with 12 points and whose other sides wobble. */
-function thirtyCorners(): EngineInput {
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= 11; i++) pts.push([(i * 48) / 11, i % 2 ? 0.15 : 0]);
-  for (let i = 1; i <= 6; i++) pts.push([48 + (i % 2 ? 0.4 : 0), (i * 52) / 7]);
-  for (let i = 0; i <= 6; i++) pts.push([48 - (i * 48) / 6, 52 + (i % 2 ? 0.3 : 0)]);
-  for (let i = 1; i <= 5; i++) pts.push([i % 2 ? -0.4 : 0, 52 - (i * 52) / 6]);
-  const edges = pts.map((_, i) => (i < 11 ? road(12) : neighbour()));
-  return makeInput(pts, edges);
-}
+import { SITE, workedExample } from './kit';
+import { eightCorners, thirtyCorners, twelveCorners } from './plots';
 
 function median(f: () => void, runs: number): number {
   for (let i = 0; i < 3; i++) f();
@@ -30,15 +21,23 @@ function median(f: () => void, runs: number): number {
   return t[Math.floor(t.length / 2)];
 }
 
+const STRICT = process.env.npm_lifecycle_event === 'perf';
+const SLACK = STRICT ? 1 : 10;
+
 describe('evaluate timing', () => {
-  it('30-corner plot and the worked example', () => {
-    const input = thirtyCorners();
-    expect(input.plot.length).toBe(30);
-    expect(evaluate(input, SITE).status).toBe('ok');
-    const t30 = median(() => evaluate(input, SITE), 15);
-    const tWorked = median(() => evaluate(workedExample(), SITE), 15);
-    console.log(`evaluate median: 30-corner plot ${t30.toFixed(1)} ms, worked example ${tWorked.toFixed(1)} ms`);
-    // A regression guard only: the suite runs files in parallel, so timings here are noisy. The measured figure is in the report.
-    expect(t30).toBeLessThan(1000);
-  }, 120000);
+  it(STRICT ? 'meets the targets on the 8, 12 and 30-corner plots' : 'stays within ten times the targets inside the full suite', () => {
+    const cases = [
+      { name: '8-corner', input: eightCorners(), target: 25 },
+      { name: '12-corner dented', input: twelveCorners(), target: 60 },
+      { name: '30-corner dented', input: thirtyCorners(), target: 250 },
+    ];
+    const times = cases.map((c) => {
+      expect(evaluate(c.input, SITE).status).toBe('ok');
+      return median(() => evaluate(c.input, SITE), 10);
+    });
+    const lines = cases.map((c, i) => `${c.name} ${times[i].toFixed(1)} ms (target ${c.target})`);
+    lines.push(`worked example ${median(() => evaluate(workedExample(), SITE), 10).toFixed(1)} ms`);
+    console.log(`evaluate median: ${lines.join('; ')}`);
+    cases.forEach((c, i) => expect(times[i], lines[i]).toBeLessThan(c.target * SLACK));
+  }, 240000);
 });

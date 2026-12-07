@@ -57,7 +57,6 @@ export function BuildingSection({ bonusCondition }: Props) {
         value={inputs.bonusPct}
         options={BONUSES}
         onChange={(v) => set('bonusPct', v)}
-        hint={inputs.bonusPct === 0 ? 'Up to 20% more floor area, earned through one of three routes.' : null}
       />
       {inputs.bonusPct > 0 ? (
         <Segmented

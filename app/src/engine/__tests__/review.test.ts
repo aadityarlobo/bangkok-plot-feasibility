@@ -197,7 +197,8 @@ describe('finding 10: setback strips and plate clean-up', () => {
 describe('finding 11: projection', () => {
   it('the worked example reads 1,598.4 sq m, not 6 sq m more', () => {
     // Independent check of the ellipsoid projection is in project.test.ts; here the plot facts agree.
-    expect(evaluate(workedExample(), SITE).plot?.area).toBe(1598);
+    // Shown to 0.1 sq m since the break test (defect 7).
+    expect(evaluate(workedExample(), SITE).plot?.area).toBe(1598.4);
   });
 });
 

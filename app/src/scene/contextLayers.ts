@@ -1,5 +1,5 @@
 // The real site around the plot: road surfaces, zone outlines, buildings in 3D at their surveyed
-// heights, road names with legal widths, and rail stations.
+// heights in one neutral grey, road names with legal widths, and rail stations.
 
 import type { ExpressionSpecification, FillExtrusionLayerSpecification, Map as MlMap } from 'maplibre-gl';
 import type { Palette } from './colours';
@@ -41,9 +41,13 @@ export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, befo
     'fill-extrusion-base': 0,
     'fill-extrusion-vertical-gradient': true,
   };
+  // Existing buildings on the plot are drawn as dashed footprints on the ground only (SPEC 15.I), under
+  // everything in 3D, so they never read as part of a design.
+  map.addLayer(
+    { id: LAYER.ghosts, type: 'line', source: LAYER.buildings, minzoom: 13, filter: ['in', ['get', 'id'], ['literal', []]], paint: { 'line-color': c['--ghost-outline'], 'line-width': 1.5, 'line-dasharray': [2, 2] } },
+    beforeId,
+  );
   map.addLayer({ id: LAYER.buildings, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, paint: { ...paint, 'fill-extrusion-opacity': 1 } }, beforeId);
-  // Existing buildings on the plot are ghosted (SPEC 15.I).
-  map.addLayer({ id: LAYER.ghosts, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, filter: ['in', ['get', 'id'], ['literal', []]], paint: { ...paint, 'fill-extrusion-opacity': 0.22 } }, beforeId);
 }
 
 export function addLabelLayers(map: MlMap, geo: SiteGeoJson, c: Palette): void {

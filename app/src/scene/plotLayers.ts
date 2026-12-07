@@ -58,7 +58,7 @@ function draftData(v: PlotView): FeatureCollection<LineString> {
 export function addPlotFill(map: MlMap, c: Palette, beforeId: string | undefined): void {
   map.addSource(PLOT_LAYER.fill, { type: 'geojson', data: empty });
   map.addLayer(
-    { id: PLOT_LAYER.fill, type: 'fill', source: PLOT_LAYER.fill, paint: { 'fill-color': ['case', ['get', 'invalid'], c['--fail'], c['--accent']], 'fill-opacity': 0.22 } },
+    { id: PLOT_LAYER.fill, type: 'fill', source: PLOT_LAYER.fill, paint: { 'fill-color': ['case', ['get', 'invalid'], c['--fail'], c['--ink']], 'fill-opacity': ['case', ['get', 'invalid'], 0.2, 0.07] } },
     beforeId,
   );
 }
@@ -81,7 +81,7 @@ export function addPlotLines(map: MlMap, c: Palette): void {
     source: PLOT_LAYER.edges,
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': ['match', ['get', 'kind'], 'road', c['--edge-road'], 'waterway', c['--edge-waterway'], c['--edge-neighbour']],
+      'line-color': ['match', ['get', 'kind'], 'road', c['--map-road'], 'waterway', c['--edge-waterway'], c['--edge-neighbour']],
       'line-width': width,
     },
   });

@@ -26,7 +26,7 @@ export function AssumptionsSection() {
           unit="%"
           required
           onChange={(v) => v !== null && set('sellableShare', v / 100)}
-          hint="Of the floor area. An assumption, not a rule."
+          hint="Share of floor area."
         />
         {office ? null : (
           <NumberField
@@ -64,7 +64,7 @@ export function AssumptionsSection() {
           label="Fire lane counts as planted"
           checked={inputs.fireLanePlanted}
           onChange={(v) => set('fireLanePlanted', v)}
-          hint="A judgment call: a paved fire lane is usually not planted area."
+          hint="Usually paved, so not planted."
         />
       </div>
     </details>

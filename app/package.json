@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test": "vitest run",
+    "perf": "vitest run src/engine/__tests__/perf.test.ts",
     "lint": "oxlint",
     "data": "node scripts/copy-data.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "clipper2-ts": "3.0.0",
     "maplibre-gl": "^6.21.0",
     "polygon-clipping": "^0.15.7",
     "react": "^19.3.1",

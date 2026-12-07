@@ -3,6 +3,7 @@
 
 import type { CaseInputs, EdgeInput, EngineInput, ResolvedEdge, RoadFeature, SiteData } from '../types';
 import { bboxCentre, distance, makeProjection } from './geo';
+import { shownRoadName } from './placeNames';
 import { plannedRoadFor } from './plannedRoads';
 import { autoMatch, nearestRoad, prepareRoads, type RoadIndex } from './roadMatch';
 
@@ -100,7 +101,8 @@ export function resolveEdges(inputs: CaseInputs, site: SiteData): EdgeDetail[] {
       auto: kind === 'auto',
       road,
       roadKey,
-      roadName: road?.name ?? null,
+      // The engine writes this name into its sentences, so it gets the English name where one is known.
+      roadName: shownRoadName(road?.name ?? null),
       registerWidth,
       width: width ?? null,
       widthSource: userWidth !== undefined ? 'user' : registerWidth !== null ? 'register' : null,

@@ -1,12 +1,26 @@
-// The designs the engine offers, the selected one's push controls, checklist and floor-by-floor table,
-// and a side-by-side comparison of two designs.
+// The designs the engine offers as cards, the selected one's checklist and floor-by-floor table, and
+// (further down the panel) compare and push.
 
 import { useId } from 'react';
-import type { CheckRow, Design, DesignId, EngineResult } from '../engine';
+import type { Design, DesignId, EngineResult } from '../engine';
 import { MODEL } from '../rules';
 import { shownDesign, useResultsStore } from '../state/results';
 import { AlertIcon, CheckIcon, CrossIcon, InfoIcon, MinusIcon, PlusIcon } from './icons';
-import { compareRows, designLine, floorsText, floorTable, metres1, area, passCount, TRACK_LABEL } from './view/model';
+import {
+  cardGroups,
+  checklistView,
+  compareRows,
+  designLine,
+  designNotes,
+  floorsText,
+  floorTable,
+  metres1,
+  area,
+  passCount,
+  trackRefusal,
+  usableSentence,
+  type CheckView,
+} from './view/model';
 
 const SCALE_MIN = Math.round(MODEL.plateScaleMin * 100);
 const SCALE_MAX = Math.round(MODEL.plateScaleMax * 100);
@@ -16,11 +30,11 @@ function DesignCard({ d, selected, onSelect }: { d: Design; selected: boolean; o
   if (!d.available) {
     return (
       <div className="design-card is-unavailable" aria-disabled="true">
-        <p className="card-title">
+        <span className="card-title">
           <span className="card-id">{d.id}</span>
           {d.name}
-        </p>
-        <p className="card-line">Does not fit: {d.reasons[0] ?? 'no reason given.'}</p>
+        </span>
+        <span className="card-line">{designLine(d)}</span>
       </div>
     );
   }
@@ -30,16 +44,61 @@ function DesignCard({ d, selected, onSelect }: { d: Design; selected: boolean; o
         <span className="card-id">{d.id}</span>
         {d.name}
       </span>
+      <span className="card-area num">{area(d.floorArea)}</span>
       <span className="card-figs num">
         {floorsText(d.floorsCount)}, {metres1(d.height.roofDeck)}
       </span>
-      <span className="card-area num">{area(d.floorArea)}</span>
       <span className={`card-checks${checks.allPass ? '' : ' is-fail'}`}>
         {checks.allPass ? <CheckIcon /> : <CrossIcon />}
         {checks.text}
       </span>
       <span className="card-line">{designLine(d)}</span>
     </button>
+  );
+}
+
+export function DesignsSection() {
+  const result = useResultsStore((s) => s.result);
+  const selected = useResultsStore((s) => s.selected);
+  const pushed = useResultsStore((s) => s.pushed);
+  const s = useResultsStore.getState;
+  if (!result) return null;
+  const shown = shownDesign({ result, selected, pushed });
+  const refusal = trackRefusal(result);
+  const groups = cardGroups(result);
+  const offered = result.designs.filter((d) => d.available).length;
+  const usable = shown ? usableSentence(shown) : null;
+  const notes = shown ? designNotes(shown) : [];
+  return (
+    <section className="section" aria-labelledby="designs-heading">
+      <div className="section-head">
+        <h2 id="designs-heading" className="section-title">Designs that fit</h2>
+        <span className="section-aside">{offered === 0 ? 'None' : `${offered} of ${result.designs.length}`}</span>
+      </div>
+      {refusal ? <p className="refusal">{refusal}</p> : null}
+      <div className="design-grid">
+        {groups.map((g) => {
+          if (g.kind === 'refused') {
+            return (
+              <p key={g.ids.join()} className="design-refused">
+                {g.label}
+              </p>
+            );
+          }
+          const d = result.designs.find((x) => x.id === g.ids[0]);
+          return d ? <DesignCard key={d.id} d={d} selected={d.id === selected} onSelect={() => s().selectDesign(d.id as DesignId)} /> : null;
+        })}
+      </div>
+      {offered === 0 ? <p className="field-hint">No design fits this plot.</p> : null}
+      {usable || notes.length ? (
+        <div className="design-notes">
+          {usable ? <p className="num">{usable}</p> : null}
+          {notes.map((n) => (
+            <p key={n}>{n}</p>
+          ))}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -64,25 +123,67 @@ function StatusPill({ pass }: { pass: boolean | null }) {
   );
 }
 
-export function Checklist({ rows }: { rows: readonly CheckRow[] }) {
+export function Checklist({ rows }: { rows: readonly CheckView[] }) {
   return (
     <ul className="checklist">
-      {rows.map((c, i) => (
-        <li key={`${c.ruleId}-${i}`} className={`check-row${c.pass === null ? ' is-note' : c.pass ? '' : ' is-fail'}`}>
+      {rows.map((c) => (
+        <li key={c.key} className={`check-row${c.pass === null ? ' is-note' : c.pass ? '' : ' is-fail'}`}>
           <StatusPill pass={c.pass} />
           <div className="check-body">
             <p className="check-label">{c.label}</p>
             <p className="check-figs">
               <span className="check-key">Required</span> {c.required}
+              <span className="check-sep" aria-hidden="true"> · </span>
+              <span className="check-key">Design</span> {c.design}
             </p>
-            <p className="check-figs">
-              <span className="check-key">{c.pass === null ? 'Here' : 'Provided'}</span> {c.provided}
-            </p>
-            {c.note ? <p className={`check-note${c.pass === false ? ' is-fail' : ''}`}>{c.note}</p> : null}
+            {c.note && c.pass !== true ? <p className={`check-note${c.pass === false ? ' is-fail' : ''}`}>{c.note}</p> : null}
           </div>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Failing rows and notes always show; the passing rows fold into one line until opened. */
+function SplitChecklist({ rows }: { rows: CheckView[] }) {
+  const passing = rows.filter((r) => r.pass === true);
+  const rest = rows.filter((r) => r.pass !== true);
+  return (
+    <>
+      {rest.length ? <Checklist rows={rest} /> : null}
+      {passing.length ? (
+        <details className="disclosure sub">
+          <summary className="disclosure-summary">
+            <span className="sub-title">{passing.length === 1 ? 'The passing check' : `The ${passing.length} passing checks`}</span>
+          </summary>
+          <div className="disclosure-body">
+            <Checklist rows={passing} />
+          </div>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+/** The selected design's checklist: pass/fail rows, then notes that are not rules in the list below. */
+export function ChecklistSection() {
+  const result = useResultsStore((s) => s.result);
+  const selected = useResultsStore((s) => s.selected);
+  const pushed = useResultsStore((s) => s.pushed);
+  const shown = result ? shownDesign({ result, selected, pushed }) : null;
+  if (!result || !shown) return null;
+  const count = passCount(shown.checklist);
+  return (
+    <section className="section" aria-labelledby="checks-heading">
+      <div className="section-head">
+        <h2 id="checks-heading" className="section-title">
+          Checklist, design {shown.id}
+          {shown.pushed ? ' pushed' : ''}
+        </h2>
+        <span className={`section-aside${count.allPass ? '' : ' is-fail'}`}>{count.text}</span>
+      </div>
+      <SplitChecklist rows={checklistView(shown.checklist, result.rules)} />
+    </section>
   );
 }
 
@@ -120,6 +221,23 @@ export function FloorTable({ design, caption }: { design: Design; caption?: stri
   );
 }
 
+export function FloorsSection() {
+  const result = useResultsStore((s) => s.result);
+  const selected = useResultsStore((s) => s.selected);
+  const pushed = useResultsStore((s) => s.pushed);
+  const shown = result ? shownDesign({ result, selected, pushed }) : null;
+  if (!shown || !shown.available) return null;
+  return (
+    <section className="section" aria-labelledby="floors-heading">
+      <div className="section-head">
+        <h2 id="floors-heading" className="section-title">Floor by floor</h2>
+        <span className="section-aside num">{floorsText(shown.floorsCount)}</span>
+      </div>
+      <FloorTable design={shown} />
+    </section>
+  );
+}
+
 function PushControls({ base }: { base: Design }) {
   const push = useResultsStore((s) => s.push);
   const pushed = useResultsStore((s) => s.pushed);
@@ -137,7 +255,6 @@ function PushControls({ base }: { base: Design }) {
   const floors = base.floorsCount + floorsDelta;
   return (
     <div className="push">
-      <p className="field-hint">Change the offered design and see which rules it breaks. This does not change the inputs.</p>
       <div className="push-row">
         <span className="field-label" id={`${id}-floors`}>Floors</span>
         <div className="mini-stepper" role="group" aria-labelledby={`${id}-floors`}>
@@ -168,15 +285,11 @@ function PushControls({ base }: { base: Design }) {
         step={1}
         value={scale}
         disabled={stale}
-        aria-describedby={`${id}-scale-hint`}
         onChange={(e) => set(floorsDelta, Number(e.target.value))}
       />
-      <p className="field-hint" id={`${id}-scale-hint`}>
-        Every plate scaled about its centre, {SCALE_MIN} to {SCALE_MAX}% of its width.
-      </p>
       <div className="actions">
         <button type="button" className="button" onClick={() => s().resetPush()} disabled={!push}>
-          Reset to the offered design
+          Reset
         </button>
       </div>
       {failed ? (
@@ -210,18 +323,20 @@ function Compare({ result, a }: { result: EngineResult; a: Design }) {
         </button>
         {others.map((d) => (
           <button key={d.id} type="button" className="segment-button" aria-pressed={compare === d.id} onClick={() => s().setCompare(d.id)}>
-            With {d.id}
+            {d.id}
           </button>
         ))}
       </div>
       {b ? (
-        <div className="table-scroll is-short" tabIndex={0} role="region" aria-label={`Design ${a.id} beside design ${b.id}`}>
-          <table className="compare-table num">
+        <>
+          <table className="compare-table num" aria-label={`Design ${a.id} beside design ${b.id}`}>
             <thead>
               <tr>
-                <th scope="col"><span className="sr-only">Figure</span></th>
-                <th scope="col">{a.id}. {a.name}</th>
-                <th scope="col">{b.id}. {b.name}</th>
+                <th scope="col">
+                  <span className="sr-only">Figure</span>
+                </th>
+                <th scope="col">{a.id}</th>
+                <th scope="col">{b.id}</th>
               </tr>
             </thead>
             <tbody>
@@ -234,81 +349,43 @@ function Compare({ result, a }: { result: EngineResult; a: Design }) {
               ))}
             </tbody>
           </table>
-        </div>
+          <p className="field-hint">The map outlines design {b.id} beside {a.id}.</p>
+        </>
       ) : null}
     </div>
   );
 }
 
-export function DesignsSection() {
+/** Compare two designs, and push the selected one past what the engine offered. */
+export function CompareAndPush() {
   const result = useResultsStore((s) => s.result);
   const selected = useResultsStore((s) => s.selected);
   const pushed = useResultsStore((s) => s.pushed);
-  const s = useResultsStore.getState;
   if (!result) return null;
   const base = result.designs.find((d) => d.id === selected) ?? null;
   const shown = shownDesign({ result, selected, pushed });
-  const available = result.designs.filter((d) => d.available);
-  const tracks = result.tracks ? [result.tracks.tower, result.tracks.lowrise] : [];
+  if (!base || !shown) return null;
+  const offered = result.designs.filter((d) => d.available).length;
   return (
-    <section className="section" aria-labelledby="designs-heading">
-      <div className="section-head">
-        <h2 id="designs-heading" className="section-title">Designs that fit</h2>
-        <span className="section-aside">{available.length === 1 ? '1 offered' : `${available.length} offered`}</span>
-      </div>
-      <div className="design-grid">
-        {result.designs.map((d) => (
-          <DesignCard key={d.id} d={d} selected={d.id === selected} onSelect={() => s().selectDesign(d.id as DesignId)} />
-        ))}
-      </div>
-      {available.length < 2 ? (
-        <div className="message is-info">
-          <InfoIcon />
-          <div>
-            <p>{available.length === 0 ? 'No design fits this plot.' : 'Only one design fits this plot.'}</p>
-            {tracks
-              .filter((t) => !t.allowed)
-              .map((t) => (
-                <p key={t.id}>
-                  {TRACK_LABEL[t.id]}: {t.reasons.join(' ') || 'not allowed.'}
-                </p>
-              ))}
+    <section className="section is-stack" aria-label="Compare and push">
+      {offered > 1 ? (
+        <details className="disclosure sub">
+          <summary className="disclosure-summary">
+            <h2 className="sub-title">Compare with another design</h2>
+          </summary>
+          <div className="disclosure-body">
+            <Compare result={result} a={shown} />
           </div>
+        </details>
+      ) : null}
+      <details className="disclosure sub">
+        <summary className="disclosure-summary">
+          <h2 className="sub-title">Push design {base.id}</h2>
+        </summary>
+        <div className="disclosure-body">
+          <PushControls base={base} />
         </div>
-      ) : null}
-      {base && shown ? (
-        <>
-          {available.length > 1 ? (
-            <details className="disclosure sub">
-              <summary className="disclosure-summary">
-                <h3 className="sub-title">Compare two designs</h3>
-              </summary>
-              <div className="disclosure-body">
-                <Compare result={result} a={shown} />
-              </div>
-            </details>
-          ) : null}
-          <details className="disclosure sub">
-            <summary className="disclosure-summary">
-              <h3 className="sub-title">Push design {base.id}</h3>
-            </summary>
-            <div className="disclosure-body">
-              <PushControls base={base} />
-            </div>
-          </details>
-          <div className="sub-block">
-            <div className="sub-head">
-              <h3 className="sub-title">Checklist, design {shown.id}{shown.pushed ? ' pushed' : ''}</h3>
-              <span className={`section-aside${passCount(shown.checklist).allPass ? '' : ' is-fail'}`}>{passCount(shown.checklist).text}</span>
-            </div>
-            <Checklist rows={shown.checklist} />
-          </div>
-          <div className="sub-block">
-            <h3 className="sub-title">Floor by floor</h3>
-            <FloorTable design={shown} />
-          </div>
-        </>
-      ) : null}
+      </details>
     </section>
   );
 }

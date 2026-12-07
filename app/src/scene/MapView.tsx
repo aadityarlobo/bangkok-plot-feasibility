@@ -10,7 +10,10 @@ import type { SiteBundle } from '../data/load';
 import { bboxCentre, makeProjection, ringSelfCrosses } from '../data/geo';
 import { resolveEdges } from '../data/resolve';
 import { useCaseStore, type CaseState } from '../state/store';
+import { DRAW_MIN_ZOOM, DRAW_ZOOM, useViewStore } from '../state/view';
+import { inZone } from '../state/drawCheck';
 import type { Theme } from '../state/theme';
+import { bearingFromRoad } from './geometry';
 import { buildingsOnPlot } from './ghosts';
 import { MapController, type Padding } from './MapController';
 import { PLOT_LAYER, type PlotView } from './plotLayers';
@@ -21,6 +24,12 @@ interface Props {
   theme: Theme;
   padding: Padding;
   onController(c: MapController | null): void;
+}
+
+/** Centre of the zone's largest polygon's bounding box. */
+function zoneCentre(polygons: readonly (readonly LngLat[][])[]): LngLat {
+  const largest = [...polygons].sort((a, b) => b[0].length - a[0].length)[0];
+  return largest ? bboxCentre(largest[0]) : [100.5715, 13.7365];
 }
 
 function crosses(ring: readonly LngLat[]): boolean {
@@ -99,8 +108,19 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       }
       // Ghosting re-filters 10,000 buildings, so it waits for the drag to end.
       if (!s.dragging && (s.inputs.plot !== prev.inputs.plot || s.dragging !== prev.dragging || s.site !== prev.site)) ghosts(s);
-      if (s.fitRequest !== prev.fitRequest && s.inputs.plot.length >= 3) ctl.fitTo(s.inputs.plot.map((c) => c.at));
+      if (s.fitRequest !== prev.fitRequest && s.inputs.plot.length >= 3) {
+        // Look at the plot from across its road, where nothing stands in front of the building.
+        const ring = s.inputs.plot.map((c) => c.at);
+        const roads = s.site ? resolveEdges(s.inputs, s.site).flatMap((d, i) => (d.kind === 'road' ? [i] : [])) : [];
+        ctl.fitTo(ring, bearingFromRoad(ring, roads) ?? undefined);
+      }
       if (s.drawing !== prev.drawing) {
+        // Corners are placed at street level: drawing from a zoomed-out map first flies in.
+        if (s.drawing && map.getZoom() < DRAW_MIN_ZOOM && s.site) {
+          const c = map.getCenter();
+          const here: LngLat = [c.lng, c.lat];
+          ctl.flyToStreet(inZone(here, s.site.zone) ? here : zoneCentre(s.site.zone.polygons), DRAW_ZOOM);
+        }
         map.getCanvas().style.cursor = s.drawing ? 'crosshair' : '';
         if (s.drawing) map.doubleClickZoom.disable();
         else map.doubleClickZoom.enable();
@@ -110,7 +130,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     const onClick = (e: MapMouseEvent) => {
       const s = store();
       if (s.drawing) {
-        s.addCorner([e.lngLat.lng, e.lngLat.lat]);
+        if (map.getZoom() >= DRAW_MIN_ZOOM) s.addCorner([e.lngLat.lng, e.lngLat.lat]);
         return;
       }
       const hit = map.getLayer(PLOT_LAYER.hit) ? map.queryRenderedFeatures(e.point, { layers: [PLOT_LAYER.hit] })[0] : undefined;
@@ -131,6 +151,12 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       pointer = null;
       if (store().drawing) ctl.setPlot(plotView(store(), null));
     };
+    const onZoom = () => {
+      const z = Math.round(map.getZoom() * 10) / 10;
+      if (z !== useViewStore.getState().zoom) useViewStore.getState().setZoom(z);
+    };
+    map.on('zoom', onZoom);
+    onZoom();
     map.on('click', onClick);
     map.on('mousemove', onMove);
     map.on('mouseout', onOut);

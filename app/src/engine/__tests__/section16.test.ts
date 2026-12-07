@@ -79,8 +79,14 @@ describe('16.1 office', () => {
     expect(a.units).toBeNull();
     expect(a.saleableWord).toBe('lettable');
     expect(a.parkingSpaces).toBe(Math.ceil(a.floorArea / 60));
-    // Parking counted in floor area by default: 30 sq m a space comes off the lettable area.
-    expect(a.saleableArea).toBe(Math.floor(0.75 * a.floorArea - 30 * a.parkingSpaces));
+    // Parking counted in floor area by default: 30 sq m a space comes off the floor area, and the lettable
+    // share applies to what is left (break-test follow-up: net area first, then the share).
+    const net = a.floorArea - 30 * a.parkingSpaces;
+    expect(a.usable.parkingArea).toBe(30 * a.parkingSpaces);
+    expect(a.usable.netArea).toBe(net);
+    expect(a.saleableArea).toBe(Math.floor(0.75 * net));
+    expect(a.usable.sellable).toBe(a.saleableArea);
+    expect(a.usable.sentence).toBe(`${a.floorArea.toLocaleString('en-US')} sq m of floor area minus ${(30 * a.parkingSpaces).toLocaleString('en-US')} sq m of parking (${a.parkingSpaces.toLocaleString('en-US')} spaces at 30 sq m) leaves ${net.toLocaleString('en-US')} sq m; 75% of that is ${Math.floor(0.75 * net).toLocaleString('en-US')} sq m lettable.`);
     allPass(a);
   });
 });

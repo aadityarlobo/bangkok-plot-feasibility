@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { CheckRow, Design, RuleRow, TrackResult } from '../../engine';
-import { bonusCondition, capLeft, compareRows, designLine, floorTable, groupRules, headlineView, isVerified, limitSentence, passCount } from './model';
+import type { CheckRow, Design, Limit, Problem, RuleRow, TrackResult } from '../../engine';
+import { keepUnits, shortTop, bonusCondition, capLeft, cardGroups, checklistView, compareRows, designLine, firstProblem, fixArticles, floorTable, groupRules, headlineView, isVerified, limitSentence, passCount, plainText, rulesForTrack, trackRefusal } from './model';
+
+const sp = (t: string | null): string | null => (t === null ? null : t.replace(/ /g, ' '));
 
 const check = (pass: boolean | null, label = 'Row'): CheckRow => ({ ruleId: 'X', label, required: 'r', provided: 'p', pass, note: '' });
 
@@ -35,7 +37,14 @@ const design = (over: Partial<Design> = {}): Design => ({
   saleableArea: 1199,
   saleableWord: 'sellable',
   podiumFloors: 0,
-  limit: 'cap',
+  limit: null,
+  limitKind: null,
+  plantedPolygons: [],
+  openPolygons: [],
+  fireLanePolygons: [],
+  usable: { parkingArea: 420, netArea: 1179, share: 0.75, sellable: 884, word: 'sellable', sentence: '1,599 sq m less 420 sq m of parking, 75% sellable: 884 sq m.' },
+  openSpace: { required: 570, provided: 1098, basis: 'plotShare', ruleId: 'B-OPEN-BKK', basisLabel: '30% of the plot area' },
+  heights: { roofDeck: { value: 6.4, label: 'to the roof deck' }, withRoof: { value: 7.6, label: 'with the 1.2 m roof allowance' } },
   checklist: [check(true), check(true), check(null)],
   notes: [],
   ...over,
@@ -58,39 +67,64 @@ const track = (over: Partial<TrackResult> = {}): TrackResult => ({
   heightMode: 'single',
   heightAtSetbackLine: [],
   binding: ['B-HR-SB', 'Z-FAR'],
+  limit: null,
+  governingRoadKey: null,
   ...over,
 });
 
 describe('passCount', () => {
   it('counts pass/fail rows only', () => {
-    expect(passCount([check(true), check(false), check(null)])).toEqual({ pass: 1, total: 2, allPass: false, text: '1 of 2 checks pass' });
+    expect(passCount([check(true), check(false), check(null)])).toEqual({ pass: 1, total: 2, allPass: false, text: '1 of 2 checks pass', short: '1/2' });
     expect(passCount([check(true), check(null)]).allPass).toBe(true);
   });
 });
 
 describe('limitSentence', () => {
-  it('names the cap with both figures', () => {
-    expect(limitSentence(design({ floorArea: 14997 }), track())).toBe('Limited by the floor area cap: 14,997 sq m of the 15,181 sq m allowed.');
+  const limit = (kind: Limit['kind'], sentence: string): Limit => ({ kind, ruleId: 'Z-FAR', sentence, unusedArea: 0 });
+
+  it('uses the engine sentence for what stops the design', () => {
+    expect(sp(limitSentence(design({ limit: limit('cap', 'Limited by the floor area cap: 14,997 sq m of the 15,181 sq m allowed.') }), track()))).toBe(
+      'Limited by the floor area cap: 14,997 sq m of the 15,181 sq m allowed.',
+    );
   });
 
-  it('names the slope on the tower track with the floor area left unused', () => {
-    expect(limitSentence(design({ limit: 'height', floorArea: 13504 }), track())).toBe('Limited by the height slope: 1,677 sq m of the allowed floor area cannot be used.');
-  });
-
-  it('on the low-rise track names both height limits, since the engine does not say which binds', () => {
-    expect(limitSentence(design({ track: 'lowrise', limit: 'height', floorArea: 9296 }), track({ id: 'lowrise', cap: 9999 }))).toMatch(/^Limited by height: a low-rise building stays under 23 m and under the height slope, so 703 sq m/);
+  it('never shows an internal rule code, even inside an engine sentence', () => {
+    expect(sp(limitSentence(design({ limit: limit('slope', 'Stopped by B-HR-SB at 40 m.') }), track()))).not.toMatch(/B-HR-SB/);
   });
 
   it('says what a push breaks, and the reason for a design that does not fit', () => {
-    expect(limitSentence(design({ pushed: { floorsDelta: 3, plateScale: 1 }, checklist: [check(false, 'Floor area'), check(false, 'Height slope'), check(true)] }), track())).toBe(
+    expect(sp(limitSentence(design({ pushed: { floorsDelta: 3, plateScale: 1 }, checklist: [check(false, 'Floor area'), check(false, 'Height slope'), check(true)] }), track()))).toBe(
       'Pushed past the rules: fails floor area, height slope.',
     );
-    expect(limitSentence(design({ pushed: { floorsDelta: -1, plateScale: 1 } }), track())).toBe('Pushed: 2 of 2 checks pass.');
-    expect(limitSentence(design({ available: false, reasons: ['Not allowed: too narrow.'] }), track())).toBe('Not allowed: too narrow.');
+    expect(sp(limitSentence(design({ pushed: { floorsDelta: -1, plateScale: 1 } }), track()))).toBe('Pushed: 2 of 2 checks pass.');
+    expect(sp(limitSentence(design({ available: false, reasons: ['Not allowed: too narrow.'] }), track()))).toBe('Not allowed: too narrow.');
   });
 
-  it('uses the engine note for designs with no single stop', () => {
-    expect(limitSentence(design({ limit: null, notes: ['Every plate of C inset by 1.4 m.'] }), track())).toBe('Every plate of C inset by 1.4 m.');
+  it('falls back to the cap figures, then the engine note, when the engine sends no limit', () => {
+    expect(sp(limitSentence(design({ limit: null, floorArea: 15181 }), track()))).toBe('Limited by the floor area cap: 15,181 sq m of the 15,181 sq m allowed.');
+    expect(sp(limitSentence(design({ limit: null, notes: ['Every plate of C inset by 1.4 m.'] }), track()))).toBe('Every plate of C inset by 1.4 m.');
+  });
+});
+
+describe('plain words', () => {
+  it('fixes the article before numbers read with a vowel', () => {
+    expect(fixArticles('on a 8 m road')).toBe('on an 8 m road');
+    expect(fixArticles('a 11.5 m road, a 18 m road, a 80 m line')).toBe('an 11.5 m road, an 18 m road, an 80 m line');
+    expect(fixArticles('a 10 m road, a 110 m line, A 8 m road')).toBe('a 10 m road, a 110 m line, An 8 m road');
+  });
+
+  it('replaces rule codes with rule names', () => {
+    const t = plainText('Largest of: Z-OSR 600 sq m, B-OPEN-BKK 570 sq m');
+    expect(t).not.toMatch(/Z-OSR|B-OPEN-BKK/);
+  });
+});
+
+describe('problems', () => {
+  const p = (code: Problem['code'], message = code): Problem => ({ code, message });
+  it('shows one error, outside the zone first', () => {
+    expect(firstProblem([p('no-road-edge'), p('self-crossing'), p('outside-zone')])?.code).toBe('outside-zone');
+    expect(firstProblem([p('road-width-missing'), p('self-crossing')])?.code).toBe('self-crossing');
+    expect(firstProblem([])).toBeNull();
   });
 });
 
@@ -104,7 +138,8 @@ describe('headline, cards and tables', () => {
   it('formats the headline from the engine figures', () => {
     const h = headlineView(design(), track());
     expect(h.title).toBe('A. Full block');
-    expect(h.figures.map((f) => f.value)).toEqual(['1,599 sq m', '2', '6.4 m', '0.84', '1,199 sq m']);
+    expect(h.figures.map((f) => f.value)).toEqual(['1,599 sq m', '2', '6.4 m', '0.84', '1,199 sq m', '2/2']);
+    expect(h.figures[2].sub).toBe('7.6 m with roof');
     expect(h.figures[4].label).toBe('Sellable');
   });
 
@@ -115,14 +150,16 @@ describe('headline, cards and tables', () => {
   });
 
   it('design line prefers the engine note', () => {
-    expect(designLine(design({ notes: ['Trimmed 7.6 m from the rear.'] }))).toBe('Trimmed 7.6 m from the rear.');
-    expect(designLine(design())).toBe('Reaches the floor area cap.');
+    expect(sp(designLine(design({ notes: ['Trimmed 7.6 m from the rear.'] })))).toBe('Trimmed 7.6 m from the rear.');
+    expect(sp(designLine(design({ limit: { kind: 'cap', ruleId: 'Z-FAR', sentence: 's', unusedArea: 0 } })))).toBe('Reaches the floor area cap.');
   });
 
   it('compare rows show both designs', () => {
     const rows = compareRows(design(), design({ id: 'C', track: 'lowrise', units: null }));
     expect(rows.find((r) => r.label === 'Track')).toEqual({ label: 'Track', a: 'Tower', b: 'Low-rise' });
-    expect(rows.find((r) => r.label === 'Units')?.b).toBe('Not applicable');
+    expect(rows.find((r) => r.label === 'Units')?.b).toBe('-');
+    expect(rows.find((r) => r.label === 'Floor area, sq m')).toEqual({ label: 'Floor area, sq m', a: '1,599', b: '1,599' });
+    expect(rows.find((r) => r.label === 'Checks')?.a).toBe('2/2');
   });
 });
 
@@ -160,8 +197,47 @@ describe('rules', () => {
 
 describe('bonusCondition', () => {
   it('reads the Z-BONUS checklist row', () => {
-    expect(bonusCondition(null)).toBeNull();
+    expect(sp(bonusCondition(null))).toBeNull();
     const d = design({ checklist: [{ ruleId: 'Z-BONUS', label: 'Bonus condition', required: 'Provide at least 380 sq m of affordable housing.', provided: 'Not checked', pass: null, note: '' }] });
-    expect(bonusCondition({ designs: [d] } as never)).toBe('Provide at least 380 sq m of affordable housing.');
+    expect(sp(bonusCondition({ designs: [d] } as never))).toBe('Provide at least 380 sq m of affordable housing.');
+  });
+});
+
+describe('panel order and copy', () => {
+  it('drops informative checklist rows that repeat a rule, keeps the others', () => {
+    const rules = [{ ruleId: 'Z-L2' }] as RuleRow[];
+    const rows: CheckRow[] = [check(true), { ...check(null), ruleId: 'Z-L2' }, { ...check(null, 'Road continues'), ruleId: 'B-CONT' }];
+    expect(checklistView(rows, rules).map((r) => r.label)).toEqual(['Row', 'Road continues']);
+  });
+
+  it('keeps the rules of one track and collapses the other', () => {
+    const r = (track: RuleRow['track']) => ({ ruleId: 'Z-FAR', track }) as RuleRow;
+    const split = rulesForTrack([r(null), r('tower'), r('lowrise'), r('lowrise')], 'tower');
+    expect(split.mine.length).toBe(2);
+    expect(split.other.length).toBe(2);
+  });
+
+  it('says once, grammatically, that the tower is not allowed, and collapses its cards', () => {
+    const refused = design({ available: false, reasons: ['Not allowed: a high-rise building needs a road at least 10.00 m wide (longest frontage 42.00 m on a 8 m road).'] });
+    const result = {
+      tracks: { tower: track({ allowed: false, reasons: refused.reasons }), lowrise: track({ id: 'lowrise' }) },
+      designs: [refused, { ...refused, id: 'B' }, design({ id: 'C', track: 'lowrise' }), design({ id: 'D', track: 'lowrise' })],
+    } as never;
+    expect(sp(trackRefusal(result))).toBe('No tower: a high-rise building needs a road at least 10.00 m wide (longest frontage 42.00 m on an 8 m road).');
+    expect(cardGroups(result).map((g) => g.label)).toEqual(['A, B: tower not allowed', 'Full block', 'Full block']);
+  });
+});
+
+describe('keepUnits', () => {
+  it('ties a number to its unit with no-break spaces', () => {
+    expect(keepUnits('Design 14,997 sq m at 67.2 m, 75% kept')).toBe('Design 14,997\u00a0sq\u00a0m at 67.2\u00a0m, 75% kept');
+    expect(keepUnits('The road is 8 m wide, 3 more')).toBe('The road is 8\u00a0m wide, 3 more');
+  });
+});
+
+describe('shortTop', () => {
+  it('reads the height row plainly', () => {
+    expect(shortTop("Top 68.4 m with roof; limit at the top floor's nearest point 68.4 m")).toBe('68.4 m with roof; limit 68.4 m');
+    expect(shortTop('1,099 sq m')).toBe('1,099 sq m');
   });
 });

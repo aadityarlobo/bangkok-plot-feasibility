@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Corner, EdgeInput, LngLat } from '../types';
 import type { EdgeDetail } from '../data/resolve';
-import { insertCorner, mergeEdges, nearNeighbour, removeCorner } from './plotEdits';
+import { insertCorner, mergeCloseCorners, mergeEdges, nearNeighbour, removeCorner } from './plotEdits';
 
 const c = (id: string, at: LngLat): Corner => ({ id, at });
 const square = [c('a', [100.57, 13.73]), c('b', [100.5704, 13.73]), c('c', [100.5704, 13.7304]), c('d', [100.57, 13.7304])];
@@ -53,5 +53,26 @@ describe('nearNeighbour', () => {
     expect(nearNeighbour(near, 'e', true)).toBe('a');
     expect(nearNeighbour(near, 'e', false)).toBeNull();
     expect(nearNeighbour(square, 'b', true)).toBeNull();
+  });
+});
+
+describe('mergeCloseCorners', () => {
+  const details = (n: number) => () => Array.from({ length: n }, () => detail('neighbour'));
+  it('merges a duplicate corner that arrives from a link', () => {
+    const plot = [square[0], c('dup', [100.57, 13.73]), square[1], square[2], square[3]];
+    const out = mergeCloseCorners({ plot, edges: {} }, (p) => details(p.plot.length)());
+    expect(out.plot.map((p) => p.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('merges a near-duplicate between the last and the first corner, keeping the first', () => {
+    const plot = [...square, c('end', [100.5700001, 13.7300001])];
+    const out = mergeCloseCorners({ plot, edges: {} }, (p) => details(p.plot.length)());
+    expect(out.plot.map((p) => p.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('leaves a clean plot alone and never goes below three corners', () => {
+    expect(mergeCloseCorners({ plot: square, edges: {} }, (p) => details(p.plot.length)()).plot).toBe(square);
+    const tiny = [c('a', [100.57, 13.73]), c('b', [100.57, 13.73]), c('c', [100.57, 13.73]), c('d', [100.57, 13.73])];
+    expect(mergeCloseCorners({ plot: tiny, edges: {} }, (p) => details(p.plot.length)()).plot.length).toBe(3);
   });
 });

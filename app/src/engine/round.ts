@@ -10,8 +10,15 @@ export const areaUp = (x: number): number => Math.ceil(x - EPS);
 export const areaDown = (x: number): number => Math.floor(x + EPS);
 /** Heights to 0.1 m. */
 export const h1 = (x: number): number => Math.round(x * 10) / 10;
-/** Lengths, setbacks and ratios to 2 decimals. */
+/** Lengths and setbacks to 2 decimals. */
 export const r2 = (x: number): number => Math.round(x * 100) / 100;
+/** The plot area as shown, to 0.1 sq m. */
+export const plotAreaShown = (x: number): number => Math.round(x * 10) / 10;
+/**
+ * A floor area ratio as shown: shown floor area over shown plot area, rounded down to 2 decimals, so it never
+ * shows above the limit and anyone dividing the two shown numbers gets the same figure.
+ */
+export const ratioShown = (floorArea: number, plotAreaDisp: number): number => (plotAreaDisp > 0 ? Math.floor((floorArea / plotAreaDisp) * 100 + EPS) / 100 : 0);
 
 /** Fixed decimals with thousands separators, e.g. 12,787 or 1,598.40 (toLocaleString is slow in a hot loop). */
 function fixed(x: number, decimals: number): string {

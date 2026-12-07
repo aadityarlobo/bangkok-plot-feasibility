@@ -76,3 +76,24 @@ export function nearNeighbour(corners: readonly Corner[], id: string, closed: bo
   const near = candidates.find((c) => c.id !== id && distance(here, proj.toXY(c.at)) < MERGE_DISTANCE_M);
   return near ? near.id : null;
 }
+
+/**
+ * Merges every pair of neighbouring corners closer than MERGE_DISTANCE_M (a link can carry them; a drag
+ * merges on release). Keeps at least three corners. `detailsFor` resolves the edges of a plot, so the
+ * merged edge keeps road over neighbour and the wider width.
+ */
+export function mergeCloseCorners(parts: PlotParts, detailsFor: (parts: PlotParts) => readonly EdgeDetail[]): PlotParts {
+  let out = parts;
+  for (let guard = parts.plot.length; guard > 0 && out.plot.length > 3; guard--) {
+    const near = out.plot.find((c) => nearNeighbour(out.plot, c.id, true) !== null);
+    if (!near) break;
+    const other = nearNeighbour(out.plot, near.id, true);
+    // Remove the later of the two corners, so the first corner of the outline stays where it was.
+    const i = out.plot.findIndex((c) => c.id === near.id);
+    const j = out.plot.findIndex((c) => c.id === other);
+    const later = i === 0 ? j : j === 0 ? i : j === (i + 1) % out.plot.length ? j : i;
+    const drop = out.plot[later].id;
+    out = removeCorner(out, drop, detailsFor(out));
+  }
+  return out;
+}

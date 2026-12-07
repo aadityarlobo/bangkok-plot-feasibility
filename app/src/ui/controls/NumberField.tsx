@@ -1,8 +1,10 @@
 // A number with a unit, minus and plus steppers, and its range checked as you type.
-// Valid values apply at once; an invalid entry shows why and is not applied.
+// Valid values apply at once; an invalid entry shows why and is not applied. The field always shows
+// the value in use (see numberText.ts), so what you read is what the engine gets.
 
 import { useId, useState, type ReactNode } from 'react';
 import { AlertIcon, MinusIcon, PlusIcon } from '../icons';
+import { formatFieldValue, parseFieldText, stepValue } from './numberText';
 
 interface Props {
   label: ReactNode;
@@ -20,45 +22,47 @@ interface Props {
   hint?: ReactNode;
 }
 
-const show = (v: number | null, decimals: number) => (v === null ? '' : v.toFixed(decimals));
-
 export function NumberField({ label, value, min, max, step, decimals, unit, onChange, clearable, required, hint }: Props) {
   const id = useId();
-  const [text, setText] = useState(show(value, decimals));
+  const [text, setText] = useState(formatFieldValue(value, decimals));
   const [focused, setFocused] = useState(false);
 
   const [synced, setSynced] = useState(value);
   // Follow outside changes (undo, a link) unless the user is typing.
   if (!focused && value !== synced) {
     setSynced(value);
-    setText(show(value, decimals));
+    setText(formatFieldValue(value, decimals));
   }
 
-  const trimmed = text.trim();
-  const parsed = trimmed === '' ? null : Number(trimmed);
+  const parsed = parseFieldText(text);
   let error: string | null = null;
-  if (parsed === null) {
+  if (parsed.kind === 'empty') {
     if (required) error = `Required. Enter ${min} to ${max} ${unit}.`;
-  } else if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+  } else if (parsed.kind === 'bad') {
+    error = parsed.reason;
+  } else if (parsed.value < min || parsed.value > max) {
     error = `Enter a number from ${min} to ${max} ${unit}.`;
   }
 
   const apply = (next: string) => {
     setText(next);
-    const t = next.trim();
-    if (t === '') {
+    const p = parseFieldText(next);
+    if (p.kind === 'empty') {
       if (clearable) onChange(null);
       return;
     }
-    const n = Number(t);
-    if (Number.isFinite(n) && n >= min && n <= max) onChange(n);
+    if (p.kind === 'ok' && p.value >= min && p.value <= max) {
+      setSynced(p.value);
+      onChange(p.value);
+    }
   };
 
   const stepBy = (dir: 1 | -1) => {
-    const base = parsed !== null && Number.isFinite(parsed) ? parsed : (value ?? min);
-    const next = Math.min(max, Math.max(min, Math.round((base + dir * step) / step) * step));
-    setText(next.toFixed(decimals));
-    onChange(Number(next.toFixed(decimals)));
+    const base = parsed.kind === 'ok' ? parsed.value : (value ?? min);
+    const next = stepValue(base, dir, step, min, max);
+    setText(formatFieldValue(next, decimals));
+    setSynced(next);
+    onChange(next);
   };
 
   const hintId = `${id}-hint`;
@@ -80,7 +84,7 @@ export function NumberField({ label, value, min, max, step, decimals, unit, onCh
             onFocus={() => setFocused(true)}
             onBlur={() => {
               setFocused(false);
-              if (!error) setText(show(value, decimals));
+              if (!error) setText(formatFieldValue(value, decimals));
             }}
             onChange={(e) => apply(e.target.value)}
           />

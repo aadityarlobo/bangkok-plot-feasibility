@@ -113,7 +113,9 @@ describe('SPEC 7 edge cases', () => {
   it('floor area cap reached below the slope: floor area row is binding, cap level drawn', () => {
     const r = evaluate(makeInput(rect(42, 42), [road(30), neighbour(), neighbour(), neighbour()]), SITE);
     const a = r.designs.find((d) => d.id === 'A');
-    expect(a?.limit).toBe('cap');
+    expect(a?.limit?.kind).toBe('cap');
+    expect(a?.limitKind).toBe('cap');
+    expect(a?.limit?.sentence).toBe(`The floor area cap of ${(r.tracks?.tower.cap ?? 0).toLocaleString('en-US')} sq m is reached at ${a?.floorsCount} floors.`);
     expect(a?.floorArea).toBeLessThanOrEqual(r.tracks?.tower.cap ?? 0);
     expect(r.tracks?.tower.capLevel).toEqual({ level: a?.floorsCount, height: Math.round((a?.floorsCount ?? 0) * 3.2 * 10) / 10 });
     expect(r.rules.find((x) => x.ruleId === 'Z-FAR')?.binding).toBe(true);

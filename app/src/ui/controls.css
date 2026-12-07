@@ -11,7 +11,7 @@
   border-radius: var(--radius-control);
   background: var(--control-bg);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 650;
   font-size: 14px;
   white-space: nowrap;
   cursor: pointer;
@@ -40,7 +40,7 @@
 }
 
 .button.is-small {
-  font-size: 13px;
+  font-size: 12px;
   justify-self: start;
   padding: 0 12px;
 }
@@ -71,8 +71,8 @@
 }
 
 .icon-button.is-text {
-  font-weight: 700;
-  font-size: 13px;
+  font-weight: 650;
+  font-size: 12px;
 }
 
 .icon-row {
@@ -95,13 +95,13 @@
 }
 
 .field-label {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--ink-muted);
 }
 
 .field-hint {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 
@@ -109,8 +109,8 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 650;
   color: var(--fail-text);
 }
 
@@ -136,8 +136,8 @@
   min-height: calc(var(--target) - 6px);
   padding: 0 6px;
   border-radius: 9px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--ink);
   cursor: pointer;
   transition: background-color var(--fast) var(--ease);
@@ -163,8 +163,8 @@
 }
 
 .segment:has(input:checked) {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--ink);
+  color: var(--glass-bg-solid);
   font-weight: 650;
 }
 
@@ -238,7 +238,7 @@
 }
 
 .stepper-unit {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--ink-muted);
   white-space: nowrap;
 }
@@ -254,7 +254,7 @@
 }
 
 .switch-label {
-  font-weight: 600;
+  font-weight: 650;
   font-size: 14px;
 }
 
@@ -292,16 +292,66 @@
 }
 
 .switch > input:checked + .switch-track {
-  background: var(--accent);
+  background: var(--ink);
   box-shadow: none;
 }
 
 .switch > input:checked + .switch-track::after {
   transform: translateX(18px);
-  background: var(--accent-ink);
+  background: var(--glass-bg-solid);
 }
 
 .switch > input:focus-visible + .switch-track {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* A native menu styled as a quiet trigger: the menu it opens is never wider than its options. */
+.select {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  flex: none;
+}
+
+.select > select {
+  appearance: none;
+  min-height: var(--target);
+  max-width: 152px;
+  padding: 0 30px 0 12px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  background: var(--control-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.select > select:hover {
+  background: var(--control-bg-hover);
+}
+
+.select > select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.select > .icon {
+  position: absolute;
+  right: 8px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  color: var(--ink-muted);
+}
+
+.select option {
+  background: var(--glass-bg-solid);
+  color: var(--ink);
+}
+
+.nowrap {
+  white-space: nowrap;
 }

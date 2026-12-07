@@ -1,11 +1,11 @@
 // Turns an engine result into the strings the results panel shows. Pure, so it is tested without a DOM.
-// Every number comes from the engine already rounded; this file only formats it. The one subtraction
-// (floor area left unused under the cap) works on two whole sq m figures the screen already shows.
+// Every number comes from the engine already rounded; this file only formats it and puts it in order.
+// No rule number is written here: sentences either come from the engine or are built from its figures.
 
 import { RULES } from '../../rules';
 import type { RuleEntry, RuleFamily, Verification } from '../../rules';
 import { fmt1, fmt2, fmtInt } from '../../engine/round';
-import type { CheckRow, Design, DesignId, EngineResult, RuleRow, TrackId, TrackResult } from '../../engine';
+import type { CheckRow, Design, DesignId, EngineResult, LimitKind, Note, Problem, ProblemCode, RuleRow, TrackId, TrackResult } from '../../engine';
 
 export const TRACK_LABEL: Record<TrackId, string> = { tower: 'Tower', lowrise: 'Low-rise' };
 
@@ -13,7 +13,7 @@ export const area = (n: number): string => `${fmtInt(n)} sq m`;
 export const metres1 = (n: number): string => `${fmt1(n)} m`;
 export const floorsText = (n: number): string => (n === 1 ? '1 floor' : `${fmtInt(n)} floors`);
 
-/** The four families drawn on the map, in the order of the legend. */
+/** The four families drawn on the map, in the order of the rule buttons. */
 export const MAP_FAMILIES = ['setback', 'height', 'area', 'open'] as const satisfies readonly RuleFamily[];
 export type MapFamily = (typeof MAP_FAMILIES)[number];
 export const isMapFamily = (f: RuleFamily): f is MapFamily => (MAP_FAMILIES as readonly RuleFamily[]).includes(f);
@@ -28,17 +28,17 @@ export const FAMILY_LABEL: Record<RuleFamily, string> = {
   parking: 'Parking',
 };
 
-/** What the map shows when a family is selected (SPEC 5, rule attribution). */
+/** What the map shows when a family is selected. */
 export const FAMILY_MAP_TEXT: Record<MapFamily, string> = {
-  setback: 'Orange strips on the ground: the setbacks taken off the plot.',
-  height: 'Purple: the part of the buildable footprint above the height slope, floor by floor.',
-  area: 'Green: floors the floor area cap leaves unbuilt.',
-  open: 'Blue: ground kept open for open space and planting.',
+  setback: 'Orange strips: the setbacks taken off the plot, with their distances.',
+  height: 'Purple: the height slope rising from the far side of the road, and the space above it.',
+  area: 'Green: the level where the floor area cap is reached, and the floors it rules out.',
+  open: 'Blue: the ground kept open, with its area.',
 };
 
 const FAMILY_ORDER: RuleFamily[] = ['setback', 'height', 'area', 'open', 'frontage', 'use', 'parking'];
 
-/** Verification labels that need no warning marker. */
+/** Verification labels that need no marker. */
 export const isVerified = (v: Verification): boolean => v === 'legal text' || v === 'legal text, two sources';
 
 export const VERIFICATION_TEXT: Record<Verification, string> = {
@@ -47,6 +47,88 @@ export const VERIFICATION_TEXT: Record<Verification, string> = {
   'secondary copy': 'Read in one secondary copy only; not checked against the legal text.',
   'not verified': 'Not verified: no legal text was read for this row.',
 };
+
+/** The short neutral tag for a rule that is not checked against the legal text, or null. */
+export function verificationTag(v: Verification): string | null {
+  if (v === 'secondary copy') return 'One secondary copy';
+  if (v === 'not verified') return 'Not verified';
+  return null;
+}
+
+// ---------------------------------------------------------------- plain words
+
+const RULE_IDS = Object.keys(RULES).sort((a, b) => b.length - a.length);
+const RULE_ID_PATTERN = new RegExp(`\\b(?:${RULE_IDS.map((id) => id.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')).join('|')})\\b`, 'g');
+
+/** Text with any internal rule code replaced by the rule's name, so no code reaches the screen. */
+export function plainText(text: string): string {
+  if (!text) return text;
+  return text.replace(RULE_ID_PATTERN, (id) => (RULES as Record<string, RuleEntry | undefined>)[id]?.label.toLowerCase() ?? id);
+}
+
+/** "a 8 m road" → "an 8 m road": the article before a number read with a vowel sound (8, 11, 18, 80...). */
+export function fixArticles(text: string): string {
+  return text.replace(/\b([Aa]) (?=(\d+)(?:\.\d+)?\b)/g, (match, a: string, _x, offset: number, whole: string) => {
+    const digits = /^\d+/.exec(whole.slice(offset + 2))?.[0] ?? '';
+    const vowel = digits.startsWith('8') || digits === '11' || digits === '18';
+    return vowel ? `${a}n ` : match;
+  });
+}
+
+/** A number and its unit never part at a line end: "14,997 sq m" keeps together. */
+export function keepUnits(text: string): string {
+  return text.replace(/(\d) (?=(?:sq m|sq wah|m|%)(?![a-z]))/g, '$1\u00a0').replace(/\bsq m\b/g, 'sq\u00a0m');
+}
+
+const clean = (text: string): string => keepUnits(fixArticles(plainText(text)));
+
+// ---------------------------------------------------------------- problems
+
+/** The order errors are shown in: the most basic first, so a later one is never shown before its cause. */
+const PROBLEM_ORDER: ProblemCode[] = [
+  'outside-zone',
+  'zone-data-mismatch',
+  'self-crossing',
+  'too-few-corners',
+  'bad-corner',
+  'corners-too-close',
+  'edges-mismatch',
+  'plot-too-small',
+  'plot-too-large',
+  'no-road-edge',
+  'road-width-missing',
+  'road-width-out-of-range',
+  'road-width-conflict',
+  'planned-width-out-of-range',
+  'waterway-width-missing',
+  'waterway-width-out-of-range',
+  'bonus-route-missing',
+  'input-out-of-range',
+  'geometry-failed',
+];
+
+/** The one error to show: the first in priority order (outside the zone first). */
+export function firstProblem(problems: readonly Problem[]): Problem | null {
+  let best: Problem | null = null;
+  let rank = Infinity;
+  for (const p of problems) {
+    const r = PROBLEM_ORDER.indexOf(p.code);
+    const k = r < 0 ? PROBLEM_ORDER.length : r;
+    if (k < rank) {
+      rank = k;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/** What the screen says for an error: the sentence, and the edge that needs fixing. */
+export function problemSentence(p: Problem): string {
+  if (p.code === 'no-road-edge') return 'No edge faces a public road. Set the edge that faces the road to Road.';
+  return clean(p.message);
+}
+
+// ---------------------------------------------------------------- rules
 
 export interface RuleGroup {
   family: RuleFamily;
@@ -64,16 +146,24 @@ export function groupRules(rules: readonly RuleRow[]): RuleGroup[] {
   return groups;
 }
 
+/** Rules for one track (rows for both tracks included), and the rows that belong only to the other one. */
+export function rulesForTrack(rules: readonly RuleRow[], track: TrackId): { mine: RuleRow[]; other: RuleRow[] } {
+  return { mine: rules.filter((r) => r.track === null || r.track === track), other: rules.filter((r) => r.track !== null && r.track !== track) };
+}
+
 /** The rule table's plain statement for a row, when the row's id is in the table. */
 export function ruleStatement(ruleId: string): string | null {
   const entry = (RULES as Record<string, RuleEntry | undefined>)[ruleId];
   return entry ? entry.statement : null;
 }
 
+// ---------------------------------------------------------------- checklist
+
 export interface PassCount {
   pass: number;
   total: number;
   text: string;
+  short: string;
   allPass: boolean;
 }
 
@@ -81,7 +171,32 @@ export interface PassCount {
 export function passCount(checklist: readonly CheckRow[]): PassCount {
   const judged = checklist.filter((c) => c.pass !== null);
   const pass = judged.filter((c) => c.pass === true).length;
-  return { pass, total: judged.length, allPass: pass === judged.length, text: `${pass} of ${judged.length} checks pass` };
+  return { pass, total: judged.length, allPass: pass === judged.length, text: `${pass} of ${judged.length} checks pass`, short: `${pass}/${judged.length}` };
+}
+
+export interface CheckView {
+  key: string;
+  label: string;
+  required: string;
+  design: string;
+  pass: boolean | null;
+  note: string;
+}
+
+/**
+ * The checklist as shown: pass/fail rows, then notes that are not already rules in the rules list
+ * (those would repeat the list word for word). Codes become names; the note keeps the exact overage.
+ */
+export function checklistView(rows: readonly CheckRow[], rules: readonly RuleRow[]): CheckView[] {
+  const ruleIds = new Set(rules.map((r) => r.ruleId));
+  return rows
+    .filter((c) => c.pass !== null || !ruleIds.has(c.ruleId))
+    .map((c, i) => ({ key: `${c.ruleId}-${i}`, label: clean(c.label), required: clean(c.required), design: clean(shortTop(c.provided)), pass: c.pass, note: clean(c.note) }));
+}
+
+/** "Top 68.4 m with roof; limit at the top floor's nearest point 68.4 m" read as "68.4 m with roof; limit 68.4 m". */
+export function shortTop(text: string): string {
+  return text.replace(/^Top (.+?) with roof; limit at the top floor's nearest point (.+)$/, '$1 with roof; limit $2');
 }
 
 /** Floor area left unused under the cap: two whole sq m figures shown on screen. */
@@ -89,45 +204,65 @@ export function capLeft(track: TrackResult, design: Design): number {
   return Math.max(0, track.cap - design.floorArea);
 }
 
-/** One sentence on what limits the design on this plot, from the track's binding rules and the design's stop. */
+// ---------------------------------------------------------------- what limits the design
+
+const LIMIT_SHORT: Record<LimitKind, string> = {
+  cap: 'Reaches the floor area cap.',
+  slope: 'Stops at the height slope.',
+  minPlate: 'Stops where a floor would be too small.',
+  openSpace: 'Held back by open space.',
+  planted: 'Held back by planted ground.',
+  facade: 'Held back by the road-facing wall rule.',
+  lowriseCeiling: 'Stops at the low-rise height.',
+  area30k: 'Stops at the size this road allows.',
+  officeUse: 'Stops at the office size this site allows.',
+  setbacks: 'Held back by the setbacks.',
+};
+
+/** The engine's limit, when it has the new shape (the engine may still send the old one). */
+function limitOf(design: Design): Design['limit'] {
+  const l = design.limit as unknown;
+  return l && typeof l === 'object' && 'sentence' in l ? design.limit : null;
+}
+
+/** One sentence on what limits the design on this plot. */
 export function limitSentence(design: Design, track: TrackResult | null): string {
-  if (!design.available) return design.reasons[0] ?? 'This design does not fit.';
+  if (!design.available) return clean(design.reasons[0] ?? 'This design does not fit.');
   if (design.pushed) {
     const failed = design.checklist.filter((c) => c.pass === false);
     if (!failed.length) return `Pushed: ${passCount(design.checklist).text}.`;
-    return `Pushed past the rules: fails ${failed.map((c) => c.label.toLowerCase()).join(', ')}.`;
+    return `Pushed past the rules: fails ${failed.map((c) => clean(c.label).toLowerCase()).join(', ')}.`;
   }
-  if (!track) return '';
-  if (design.limit === 'cap') {
-    return `Limited by the floor area cap: ${area(design.floorArea)} of the ${area(track.cap)} allowed.`;
-  }
-  if (design.limit === 'height') {
-    const left = capLeft(track, design);
-    if (track.id === 'tower') {
-      return left > 0 ? `Limited by the height slope: ${area(left)} of the allowed floor area cannot be used.` : 'Limited by the height slope.';
-    }
-    // The low-rise track stops under 23 m or at the slope, whichever is lower; the engine's binding list does not say which.
-    return left > 0
-      ? `Limited by height: a low-rise building stays under 23 m and under the height slope, so ${area(left)} of its floor area cap cannot be used.`
-      : 'Limited by height: a low-rise building stays under 23 m and under the height slope.';
-  }
-  return design.notes[0] ?? `${design.name}: ${passCount(design.checklist).text}.`;
+  const limit = limitOf(design);
+  if (limit) return clean(limit.sentence);
+  if (track && design.floorArea >= track.cap) return `Limited by the floor area cap: ${area(design.floorArea)} of the ${area(track.cap)} allowed.`;
+  return clean(design.notes[0] ?? `${passCount(design.checklist).text}.`);
 }
 
-/** One line on what makes the design different, from the engine's notes, else from its stop. */
+/** One short line on what makes the design different, for its card. */
 export function designLine(design: Design): string {
-  if (!design.available) return design.reasons[0] ?? 'Does not fit.';
-  if (design.notes.length) return design.notes[0];
-  if (design.limit === 'cap') return 'Reaches the floor area cap.';
-  if (design.limit === 'height') return design.track === 'tower' ? 'One plate on every floor, up to the height slope.' : 'Stops at the low-rise height.';
-  return '';
+  if (!design.available) return clean(design.reasons[0] ?? 'Does not fit.');
+  const limit = limitOf(design);
+  if (design.id === 'D' && design.notes.length) return clean(design.notes[0]);
+  if (limit) return LIMIT_SHORT[limit.kind];
+  return clean(design.notes[0] ?? '');
 }
+
+/** Engine notes about a design worth reading, without the rounding remainder note. */
+export function designNotes(design: Design): string[] {
+  return design.notes.filter((n) => !/left unbuilt\.$/.test(n)).map(clean);
+}
+
+// ---------------------------------------------------------------- headline
 
 export interface Figure {
   label: string;
   value: string;
-  /** Hover explanation for jargon. */
-  hint?: string;
+  /** A second, quieter figure under the value, e.g. the height with the roof. */
+  sub?: string;
+  /** Definition shown on tap or keyboard. */
+  definition?: string;
+  fail?: boolean;
 }
 
 export interface HeadlineView {
@@ -138,22 +273,50 @@ export interface HeadlineView {
   pushed: boolean;
 }
 
-export function headlineView(design: Design, track: TrackResult | null): HeadlineView {
-  const word = design.saleableWord.charAt(0).toUpperCase() + design.saleableWord.slice(1);
+const cap1 = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Height figures, labelled the way the engine labels them where it does. */
+export function heightFigures(design: Design): { deck: string; withRoof: string; deckLabel: string; withRoofLabel: string } {
+  const h = (design as Partial<Design>).heights;
+  return {
+    deck: metres1(h?.roofDeck.value ?? design.height.roofDeck),
+    withRoof: metres1(h?.withRoof.value ?? design.height.withRoof),
+    deckLabel: h?.roofDeck.label ?? 'to the roof deck',
+    withRoofLabel: h?.withRoof.label ?? 'with the roof allowance',
+  };
+}
+
+/** The sellable or lettable arithmetic in one line, when the engine gives it. */
+export function usableSentence(design: Design): string | null {
+  const u = (design as Partial<Design>).usable;
+  return u?.sentence ? clean(u.sentence) : null;
+}
+
+export function headlineView(design: Design, track: TrackResult | null, plotArea: number | null = null): HeadlineView {
+  const word = cap1(design.saleableWord);
+  const h = heightFigures(design);
+  const checks = passCount(design.checklist);
   return {
     designId: design.id,
     title: `${design.id}. ${design.name}${design.pushed ? ', pushed' : ''}`,
     figures: [
-      { label: 'Floor area', value: area(design.floorArea), hint: 'Total floor area of all storeys (gross floor area).' },
+      { label: 'Floor area', value: area(design.floorArea), definition: 'Total floor area of every storey.' },
       { label: 'Floors', value: fmtInt(design.floorsCount) },
-      { label: 'Height', value: metres1(design.height.roofDeck), hint: `To the roof deck; ${metres1(design.height.withRoof)} with the roof allowance.` },
-      { label: 'Floor area ratio', value: fmt2(design.far), hint: 'Total floor area divided by the plot area (FAR).' },
-      { label: word, value: area(design.saleableArea), hint: `${word} floor area at the assumed share.` },
+      { label: 'Height', value: h.deck, sub: `${h.withRoof} with roof`, definition: `${h.deck} ${h.deckLabel}; ${h.withRoof} ${h.withRoofLabel}.` },
+      {
+        label: 'Floor area ratio',
+        value: fmt2(design.far),
+        definition: plotArea !== null ? `Floor area divided by the plot area of ${fmt1(plotArea)} sq m.` : 'Floor area divided by the plot area.',
+      },
+      { label: word, value: area(design.saleableArea), definition: usableSentence(design) ?? `${word} floor area at the assumed share.` },
+      { label: 'Checks', value: checks.short, definition: 'Checklist rows that pass, of the rows that can pass or fail.', fail: !checks.allPass },
     ],
     sentence: limitSentence(design, track),
     pushed: design.pushed !== null,
   };
 }
+
+// ---------------------------------------------------------------- tables
 
 export interface FloorTable {
   rows: { level: string; top: string; area: string; running: string }[];
@@ -173,22 +336,64 @@ export interface CompareRow {
   b: string;
 }
 
+/** Short figures, with the unit in the row label, so no cell wraps. */
 export function compareRows(a: Design, b: Design): CompareRow[] {
   const row = (label: string, f: (d: Design) => string): CompareRow => ({ label, a: f(a), b: f(b) });
   return [
     row('Track', (d) => TRACK_LABEL[d.track]),
     row('Floors', (d) => fmtInt(d.floorsCount)),
-    row('Height', (d) => metres1(d.height.roofDeck)),
-    row('Floor area', (d) => area(d.floorArea)),
+    row('Height, m', (d) => fmt1(d.height.roofDeck)),
+    row('Floor area, sq m', (d) => fmtInt(d.floorArea)),
     row('Floor area ratio', (d) => fmt2(d.far)),
-    row('Ground coverage', (d) => area(d.groundCoverage)),
-    row('Open space', (d) => `${area(d.openProvided)} of ${fmtInt(d.openRequired)}`),
-    row('Planted', (d) => `${area(d.plantedProvided)} of ${fmtInt(d.plantedRequired)}`),
-    row('Sellable or lettable', (d) => area(d.saleableArea)),
-    row('Units', (d) => (d.units === null ? 'Not applicable' : fmtInt(d.units))),
+    row('Ground floor, sq m', (d) => fmtInt(d.groundCoverage)),
+    row('Open space, sq m', (d) => fmtInt(d.openProvided)),
+    row('Planted, sq m', (d) => fmtInt(d.plantedProvided)),
+    row(`${cap1(a.saleableWord)}, sq m`, (d) => fmtInt(d.saleableArea)),
+    ...(a.units !== null || b.units !== null ? [row('Units', (d) => (d.units === null ? '-' : fmtInt(d.units)))] : []),
     row('Parking spaces', (d) => fmtInt(d.parkingSpaces)),
-    row('Checks', (d) => passCount(d.checklist).text),
+    row('Checks', (d) => passCount(d.checklist).short),
   ];
+}
+
+// ---------------------------------------------------------------- designs and tracks
+
+/** The one line above the designs when a track is not allowed, or null. */
+export function trackRefusal(result: EngineResult): string | null {
+  const t = result.tracks;
+  if (!t) return null;
+  const off = (['tower', 'lowrise'] as const).filter((id) => !t[id].allowed);
+  if (!off.length) return null;
+  return off
+    .map((id) => {
+      const reason = clean(t[id].reasons[0] ?? '').replace(/^Not allowed:\s*/i, '');
+      const head = id === 'tower' ? 'No tower' : 'No low-rise design';
+      return reason ? `${head}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : `${head} on this plot.`;
+    })
+    .join(' ');
+}
+
+export interface CardGroup {
+  /** One card per offered design; designs refused with their track share one greyed row. */
+  kind: 'design' | 'refused';
+  ids: DesignId[];
+  label: string;
+}
+
+/** Cards in order; refused designs of a refused track collapse into one row ("A, B: tower not allowed"). */
+export function cardGroups(result: EngineResult): CardGroup[] {
+  const out: CardGroup[] = [];
+  const refused = (d: Design) => !d.available && result.tracks !== null && !result.tracks[d.track].allowed;
+  for (const d of result.designs) {
+    if (refused(d)) {
+      const last = out[out.length - 1];
+      const label = `${d.track === 'tower' ? 'tower' : 'low-rise'} not allowed`;
+      if (last?.kind === 'refused' && last.label.endsWith(label)) {
+        last.ids.push(d.id);
+        last.label = `${last.ids.join(', ')}: ${label}`;
+      } else out.push({ kind: 'refused', ids: [d.id], label: `${d.id}: ${label}` });
+    } else out.push({ kind: 'design', ids: [d.id], label: d.name });
+  }
+  return out;
 }
 
 export interface TrackView {
@@ -202,31 +407,58 @@ export interface TrackView {
 export function trackView(t: TrackResult): TrackView {
   const facts: Figure[] = t.allowed
     ? [
-        { label: 'Buildable footprint', value: area(t.footprintArea), hint: 'The plot minus the setbacks.' },
-        ...(t.groundPlateArea !== null ? [{ label: 'Ground plate', value: area(t.groundPlateArea), hint: 'The footprint after the open space and planting it must leave.' }] : []),
+        { label: 'Buildable footprint', value: area(t.footprintArea), definition: 'The plot minus the setbacks.' },
+        ...(t.groundPlateArea !== null ? [{ label: 'Ground plate', value: area(t.groundPlateArea), definition: 'The footprint after the open space and planting it must leave.' }] : []),
         { label: 'Floor area cap', value: area(t.cap) },
         { label: 'Cap reached', value: t.capLevel ? `Floor ${fmtInt(t.capLevel.level)}, ${metres1(t.capLevel.height)}` : 'Not reached' },
         ...t.heightAtSetbackLine.map((h) => ({ label: `Height allowed at the setback line${t.heightAtSetbackLine.length > 1 ? `, ${h.roadName ?? 'road'}` : ''}`, value: metres1(h.height) })),
       ]
     : [];
-  return { id: t.id, label: TRACK_LABEL[t.id], allowed: t.allowed, reasons: t.reasons, facts };
+  return { id: t.id, label: TRACK_LABEL[t.id], allowed: t.allowed, reasons: t.reasons.map(clean), facts };
 }
 
-/** Everything the panel shows for one result and one design; used by the panel and the end-to-end test. */
+// ---------------------------------------------------------------- notes
+
+/** Short forms of the engine's notes; anything not listed keeps the engine's words. */
+export function noteTexts(result: EngineResult): string[] {
+  const out: string[] = [];
+  const planned = new Map<string, { name: string; planned: number; width: number }>();
+  for (const e of result.plot?.edges ?? []) {
+    if (e.kind === 'road' && e.roadKey && e.plannedWidth !== null && e.width !== null && e.plannedWidth > e.width && !planned.has(e.roadKey)) {
+      planned.set(e.roadKey, { name: e.roadName ?? 'The road', planned: e.plannedWidth, width: e.width });
+    }
+  }
+  let plannedSaid = false;
+  for (const n of result.notes as Note[]) {
+    if (n.code === 'planned-road' && planned.size) {
+      if (plannedSaid) continue;
+      plannedSaid = true;
+      for (const p of planned.values()) out.push(`${p.name} is planned at ${fmtNum(p.planned)} m: setbacks use ${fmtNum(p.planned)} m, frontage and slope use ${fmtNum(p.width)} m.`);
+      continue;
+    }
+    out.push(clean(n.message));
+  }
+  return [...new Set(out)];
+}
+
+const fmtNum = (n: number): string => (Number.isInteger(n) ? String(n) : fmt1(n));
+
+// ---------------------------------------------------------------- whole view (used by the end-to-end test)
+
 export interface ResultView {
   headline: HeadlineView | null;
   groups: RuleGroup[];
   tracks: TrackView[];
   cards: { id: DesignId; name: string; available: boolean; floors: string; height: string; floorArea: string; checks: string; line: string }[];
-  checklist: CheckRow[];
+  checklist: CheckView[];
   floors: FloorTable | null;
 }
 
 export function resultView(result: EngineResult, design: Design | null): ResultView {
   const track = design && result.tracks ? result.tracks[design.track] : null;
   return {
-    headline: design ? headlineView(design, track) : null,
-    groups: groupRules(result.rules),
+    headline: design ? headlineView(design, track, result.plot?.area ?? null) : null,
+    groups: groupRules(design ? rulesForTrack(result.rules, design.track).mine : result.rules),
     tracks: result.tracks ? [trackView(result.tracks.tower), trackView(result.tracks.lowrise)] : [],
     cards: result.designs.map((d) => ({
       id: d.id,
@@ -238,17 +470,19 @@ export function resultView(result: EngineResult, design: Design | null): ResultV
       checks: passCount(d.checklist).text,
       line: designLine(d),
     })),
-    checklist: design ? design.checklist : [],
+    checklist: design ? checklistView(design.checklist, result.rules) : [],
     floors: design && design.available ? floorTable(design) : null,
   };
 }
 
-/** The bonus condition with its number filled in, from the first design that has one (SPEC 15.H). */
+/** The bonus condition with its number filled in (SPEC 15.H). */
 export function bonusCondition(result: EngineResult | null): string | null {
   if (!result) return null;
+  const bonus = (result as Partial<EngineResult>).bonus;
+  if (bonus?.condition) return clean(bonus.condition);
   for (const d of result.designs) {
     const row = d.checklist.find((c) => c.ruleId === 'Z-BONUS');
-    if (row) return row.required;
+    if (row) return clean(row.required);
   }
   return null;
 }

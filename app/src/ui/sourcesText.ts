@@ -7,8 +7,7 @@ import type { RuleEntry } from '../rules';
 import { isVerified } from './view/model';
 
 export const DATA_CREDIT = 'Bangkok Metropolitan Administration, Department of City Planning and Urban Development';
-export const LICENCE_NOTE =
-  'The city publishes no licence for its map data. The app ships building outlines, heights, road names and widths only, credits the department, and keeps the script that fetched them. A real product would ask the department for permission in writing.';
+export const LICENCE_NOTE = 'The city publishes no licence for its map data; a real product would ask the department for permission in writing.';
 export const MAP_CREDIT = 'Base map: OpenFreeMap, OpenMapTiles, © OpenStreetMap contributors.';
 
 export const dateText = (iso: string | null): string =>
@@ -20,7 +19,7 @@ export const FILE_TEXT: Record<string, { what: string; gaps: (m: SiteMeta) => st
   'buildings.json': {
     what: 'Building outlines with surveyed heights, drawn in 3D',
     gaps: (m) =>
-      `${m.buildingsWithoutHeight !== null && m.buildings !== null ? `${formatWhole(m.buildingsWithoutHeight)} of ${formatWhole(m.buildings)} have no height and are drawn 6 m tall in a warmer tone. ` : ''}Heights are the survey's; they were not checked against published heights.`,
+      `${m.buildingsWithoutHeight !== null && m.buildings !== null ? `${formatWhole(m.buildingsWithoutHeight)} of ${formatWhole(m.buildings)} have no height and are drawn 6 m tall in a lighter grey. ` : ''}Heights are the survey's; they were not checked against published heights.`,
   },
   'roads.json': {
     what: 'Road centrelines with names and legal widths, used to pre-fill the road width',

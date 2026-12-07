@@ -10,7 +10,7 @@
 
 import { MODEL, RULES } from '../rules';
 import { polylineBufferParts } from './buffer';
-import { difference, intersect, union } from './clip';
+import { difference, intersect, union } from './clipper';
 import { add, bboxOf, clipRingHalfPlane, dot, extentAlong, mpolySegs, mul, pointInPoly, pointSegDist, polySegs, ringSignedArea, segSetDist, sub } from './geom';
 import type { MPoly, Poly, Pt, Ring, Seg } from './geom';
 import { SLOPE_FACTOR, roadsMeetAtCorner } from './plotctx';
@@ -32,8 +32,14 @@ export interface HeightModel {
   detail: string;
 }
 
+const fbCache = new WeakMap<Road, Seg[]>();
 function fbSegs(road: Road): Seg[] {
-  return road.farBoundaries.flatMap((pl) => pl.slice(0, -1).map((a, i) => ({ a, b: pl[i + 1] })));
+  let segs = fbCache.get(road);
+  if (!segs) {
+    segs = road.farBoundaries.flatMap((pl) => pl.slice(0, -1).map((a, i) => ({ a, b: pl[i + 1] })));
+    fbCache.set(road, segs);
+  }
+  return segs;
 }
 
 function voronoiCells(ctx: PlotCtx, roads: Road[]): MPoly[] {
@@ -128,24 +134,40 @@ export function fbDistance(segs: Seg[], hm: HeightModel): number {
   return Math.min(...hm.parts.map((p) => segSetDist(segs, fbSegs(p.road))));
 }
 
+/** Distance from a plate (or set of pieces) to the model's far boundaries, measured once per object and model. */
+const distCache = new WeakMap<HeightModel, WeakMap<object, number>>();
+function cachedDistance(key: MPoly | Poly, hm: HeightModel, segs: () => Seg[]): number {
+  let byKey = distCache.get(hm);
+  if (!byKey) {
+    byKey = new WeakMap();
+    distCache.set(hm, byKey);
+  }
+  let d = byKey.get(key);
+  if (d === undefined) {
+    d = fbDistance(segs(), hm);
+    byKey.set(key, d);
+  }
+  return d;
+}
+
 /** m without the part above the slope at height t; returns m itself when the slope does not reach it. */
 export function slopeCut(m: MPoly, hm: HeightModel, t: number): MPoly {
   if (!m.length) return m;
-  if (fbDistance(mpolySegs(m), hm) >= radiusOf(t)) return m;
+  if (cachedDistance(m, hm, () => mpolySegs(m)) >= radiusOf(t)) return m;
   return difference(m, removal(hm, t));
 }
 
 /** How far a plate breaks the slope at height t: area above it and height excess (m). */
 export function slopeExcess(plate: Poly, hm: HeightModel, t: number): { area: number; height: number } {
-  const segs = polySegs(plate);
+  const segs = (): Seg[] => polySegs(plate);
   if (hm.mode !== 'nearest') {
-    const d = fbDistance(segs, hm);
+    const d = cachedDistance(plate, hm, segs);
     const height = t - SLOPE_FACTOR * d;
     if (height <= MODEL.geometryTolerance) return { area: 0, height: Math.max(0, height) };
     const over = intersect([plate], union(removal(hm, t)));
     return { area: over.reduce((s, p) => s + p.reduce((a, r) => a + ringSignedArea(r), 0), 0), height };
   }
-  if (fbDistance(segs, hm) >= radiusOf(t)) return { area: 0, height: 0 };
+  if (cachedDistance(plate, hm, segs) >= radiusOf(t)) return { area: 0, height: 0 };
   const kept = difference([plate], removal(hm, t));
   const total = plate.reduce((a, r) => a + ringSignedArea(r), 0);
   const left = kept.reduce((s, p) => s + p.reduce((a, r) => a + ringSignedArea(r), 0), 0);

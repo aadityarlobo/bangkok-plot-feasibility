@@ -8,7 +8,7 @@ import { pointInPoly, pointSegDist } from './geom';
 import type { Pt } from './geom';
 import { bestChain, buildPlotCtx, primaryRoad } from './plotctx';
 import type { Chain, PlotCtx, Road } from './plotctx';
-import { areaDown, fmtArea, fmtInt, fmtM2, r2 } from './round';
+import { areaDown, fmtArea, fmtInt, fmtM2, plotAreaShown, r2 } from './round';
 
 const FRONT = RULES['B-FRONT'].params;
 const FAR10 = RULES['B-FAR10'].params;
@@ -18,6 +18,9 @@ export interface Cap {
   exact: number;
   disp: number;
   reasons: string[];
+  /** What sets this cap: the floor area ratio, or a lower limit that replaces it. */
+  kind: 'cap' | 'area30k' | 'officeUse' | 'lowriseCeiling';
+  ruleId: string;
 }
 
 export interface OfficeUse {
@@ -40,6 +43,7 @@ export interface Env {
   type: BuildingTypeEntry;
   zone: ZoneParams;
   plotArea: number;
+  /** Plot area as shown, to 0.1 sq m. */
   plotAreaDisp: number;
   farRatio: number;
   /** Cap for a high-rise or extra-large building. */
@@ -110,34 +114,41 @@ export function buildEnv(input: EngineInput, site: EngineSite): Env {
   const plainExact = farRatio * plotArea;
   const plainReasons: string[] = [];
   let plain = plainExact;
+  let plainKind: Cap['kind'] = 'cap';
   if (use.applies && !use.ok && plain > use.threshold) {
     plain = use.threshold;
+    plainKind = 'officeUse';
     plainReasons.push(`Capped at ${fmtArea(use.threshold)}: an office above that needs a ${RULES['Z-USE-OFFICE'].params.minRoadWidth} m road or a station within ${RULES['Z-USE-OFFICE'].params.stationRadius} m (${use.text}).`);
   }
   let tower = Math.min(farRatio, FAR10.maxFar) * plotArea;
   const towerReasons: string[] = [];
+  let towerKind: Cap['kind'] = 'cap';
   if (tower > FRONT.largeAreaThreshold && !frontage18) {
     tower = FRONT.largeAreaThreshold;
+    towerKind = 'area30k';
     towerReasons.push(`Capped at ${fmtArea(FRONT.largeAreaThreshold)}: above that the plot needs ${FRONT.minFrontage} m of frontage on a road at least ${FRONT.largeRoadWidth} m wide.`);
   }
   if (use.applies && !use.ok && tower > use.threshold) {
     tower = use.threshold;
+    towerKind = 'officeUse';
     towerReasons.push(...plainReasons);
   }
   const lowLimit = XL.areaThreshold - 1;
   const lowDisp = Math.min(areaDown(plain), lowLimit);
   const primary = primaryRoad(ctx);
+  const ruleOf = (k: Cap['kind']): string => (k === 'area30k' ? 'B-FRONT' : k === 'officeUse' ? 'Z-USE-OFFICE' : k === 'lowriseCeiling' ? 'B-XL' : 'Z-FAR');
+  const lowKind: Cap['kind'] = lowDisp < areaDown(plain) ? 'lowriseCeiling' : plainKind;
   return {
     ctx,
     input,
     type,
     zone,
     plotArea,
-    plotAreaDisp: Math.round(plotArea),
+    plotAreaDisp: plotAreaShown(plotArea),
     farRatio,
-    towerCap: { exact: tower, disp: areaDown(tower), reasons: towerReasons },
-    plainCap: { exact: plain, disp: areaDown(plain), reasons: plainReasons },
-    lowCap: { exact: Math.min(plain, lowDisp), disp: lowDisp, reasons: plainReasons },
+    towerCap: { exact: tower, disp: areaDown(tower), reasons: towerReasons, kind: towerKind, ruleId: ruleOf(towerKind) },
+    plainCap: { exact: plain, disp: areaDown(plain), reasons: plainReasons, kind: plainKind, ruleId: ruleOf(plainKind) },
+    lowCap: { exact: Math.min(plain, lowDisp), disp: lowDisp, reasons: plainReasons, kind: lowKind, ruleId: ruleOf(lowKind) },
     frontage10,
     frontage18,
     officeUse: use,

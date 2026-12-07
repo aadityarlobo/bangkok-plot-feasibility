@@ -1,21 +1,53 @@
-// Shown over the map while drawing: the live corner count and area, Finish and Cancel.
+// Shown over the map while drawing: what to do next or what is wrong, Finish and Cancel. Finish stays
+// disabled, with the reason, until the outline is closed, inside the zone and within the size limits.
 
-import { formatWhole } from '../data/units';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useCaseStore } from '../state/store';
-import { usePlotFigures } from './usePlotFigures';
+import { useViewStore } from '../state/view';
+import { drawState } from '../state/drawCheck';
 
 export function DrawBar() {
   const drawing = useCaseStore((s) => s.drawing);
-  const f = usePlotFigures();
-  if (!drawing) return null;
+  const draft = useCaseStore((s) => s.draft);
+  const zone = useCaseStore((s) => s.site?.zone ?? null);
+  const zoom = useViewStore((s) => s.zoom);
+  const id = useId();
+  const [tip, setTip] = useState(false);
+  const was = useRef(drawing);
+  // Once, right after an outline is finished: how to edit it, for 4 s.
+  useEffect(() => {
+    const finished = was.current && !drawing && useCaseStore.getState().inputs.plot.length >= 3;
+    was.current = drawing;
+    if (!finished) return;
+    setTip(true);
+    const t = window.setTimeout(() => setTip(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [drawing]);
+  if (!drawing) {
+    return tip ? (
+      <div className="draw-bar glass is-tip" role="status">
+        <p className="draw-text">Drag a corner to move it; tap an edge's middle dot to add one.</p>
+      </div>
+    ) : null;
+  }
   const s = useCaseStore.getState;
+  const st = drawState(
+    draft.map((c) => c.at),
+    zoom,
+    zone,
+  );
   return (
     <div className="draw-bar glass" role="status">
-      <p className="draw-text num">
-        {f.corners < 3 ? `Tap the map to place corner ${f.corners + 1}` : f.crosses ? 'The outline crosses itself' : `${f.corners} corners, ${formatWhole(f.area ?? 0)} sq m`}
+      <p className={`draw-text num${st.problem ? ' is-fail' : ''}`} aria-live="polite">
+        {st.text}
       </p>
+      {st.blocked ? (
+        <p className="sr-only" id={id}>
+          Finish is unavailable: {st.blocked}
+        </p>
+      ) : null}
       <div className="draw-actions">
-        <button type="button" className="button is-primary" onClick={() => s().finishDrawing()} disabled={f.corners < 3}>
+        <button type="button" className="button is-primary" onClick={() => s().finishDrawing()} disabled={st.blocked !== null} aria-describedby={st.blocked ? id : undefined} title={st.blocked ?? undefined}>
           Finish
         </button>
         <button type="button" className="button" onClick={() => s().cancelDrawing()}>

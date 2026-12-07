@@ -4,8 +4,10 @@
 import { create } from 'zustand';
 import { DEFAULT_INPUTS, type CaseInputs, type Corner, type EdgeInput, type EdgeKind, type LngLat, type SiteData } from '../types';
 import { resolveEdges, UNTOUCHED } from '../data/resolve';
-import { insertCorner as splitEdge, moveCorner, nearNeighbour, newCornerId, removeCorner as mergeAt } from './plotEdits';
+import { insertCorner as splitEdge, mergeCloseCorners, moveCorner, nearNeighbour, newCornerId, removeCorner as mergeAt } from './plotEdits';
 import { readThemePreference, saveThemePreference, type ThemePreference } from './theme';
+import { drawState } from './drawCheck';
+import { DRAW_MIN_ZOOM } from './view';
 
 export type Dimension = '2d' | '3d';
 
@@ -150,8 +152,10 @@ export const useCaseStore = create<CaseState>()((set, get) => {
     },
 
     finishDrawing: () => {
-      const { draft, drawing } = get();
+      const { draft, drawing, site } = get();
       if (!drawing || draft.length < 3) return;
+      // Enter and the first corner close the outline only when Finish would be allowed.
+      if (drawState(draft.map((c) => c.at), DRAW_MIN_ZOOM, site?.zone ?? null).blocked !== null) return;
       record();
       set((s) => ({
         drawing: false,
@@ -267,8 +271,12 @@ export const useCaseStore = create<CaseState>()((set, get) => {
 
     setSetting: (key, value) => patchInputs({ [key]: value }),
 
-    loadCase: (inputs, note = null) => {
+    loadCase: (loaded, note = null) => {
       record();
+      // A link can carry corners closer than the merge distance; merge them now, as a drag would on release.
+      const site = get().site;
+      const merged = site ? mergeCloseCorners({ plot: loaded.plot, edges: loaded.edges }, (parts) => resolveEdges({ ...loaded, ...parts }, site)) : null;
+      const inputs = merged && merged.plot !== loaded.plot ? { ...loaded, ...merged } : loaded;
       set((s) => ({
         inputs,
         draft: [],

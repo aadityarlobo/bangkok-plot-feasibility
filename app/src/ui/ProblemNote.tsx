@@ -1,24 +1,24 @@
-// The engine's sentence for a problem, shown next to the control that fixes it.
+// The one error on screen (see firstProblem), shown next to the control that fixes it.
 
-import type { Problem, ProblemCode } from '../engine';
+import type { ProblemCode } from '../engine';
 import { useResultsStore } from '../state/results';
 import { AlertIcon } from './icons';
+import { firstProblem, problemSentence } from './view/model';
 
 interface Props {
   codes: readonly ProblemCode[];
-  /** Only problems on these edges (input order), when given. */
+  /** Only a problem on one of these edges (input order), when given. */
   edges?: readonly number[];
 }
 
 export function ProblemNote({ codes, edges }: Props) {
-  const problems = useResultsStore((s) => s.problems);
-  const list = problems.filter((p: Problem) => codes.includes(p.code) && (!edges || (p.edgeIndex !== undefined && edges.includes(p.edgeIndex))));
-  if (!list.length) return null;
-  const messages = [...new Set(list.map((p) => p.message))];
+  const first = useResultsStore((s) => firstProblem(s.problems));
+  if (!first || !codes.includes(first.code)) return null;
+  if (edges && (first.edgeIndex === undefined || !edges.includes(first.edgeIndex))) return null;
   return (
     <p className="message is-fail" role="alert">
       <AlertIcon />
-      <span>{messages.join(' ')}</span>
+      <span>{problemSentence(first)}</span>
     </p>
   );
 }

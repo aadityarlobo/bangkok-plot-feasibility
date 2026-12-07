@@ -1,8 +1,7 @@
 // Found while joining the engine to the results panel (7 Dec): on the low-rise track, any stop that is
-// not the floor area cap is reported as the height slope, even when the slope is far above the building
-// and what stopped it is the 23 m low-rise ceiling. The headline and the rules list then tell the user
-// "the slope stops Low-rise", which is not true. The second test is marked it.fails so the suite stays green
-// while the bug stands; when the engine is fixed it starts failing, and the marker should be removed.
+// not the floor area cap was reported as the height slope, even when the slope is far above the building
+// and what stopped it is the 23 m low-rise ceiling. The second test was marked it.fails while the bug stood;
+// the engine now names the limit precisely (break-test defect 2), so it is an ordinary test.
 
 import { describe, expect, it } from 'vitest';
 import { evaluate } from '../evaluate';
@@ -18,15 +17,21 @@ describe('binding rule on the low-rise track', () => {
   it('sets up the case as described', () => {
     expect(r.status).toBe('ok');
     expect(c?.available).toBe(true);
-    expect(c?.limit).toBe('height');
+    expect(c?.limitKind).toBe('height');
     expect(c?.height.withRoof).toBeLessThan(23 + 1.2 + 0.01);
     expect(r.tracks?.lowrise.heightAtSetbackLine[0].height).toBeGreaterThan(30);
     expect(c?.floorArea).toBeLessThan(r.tracks?.lowrise.cap ?? 0);
   });
 
-  it.fails('does not report the height slope as binding when the 23 m ceiling stops the building', () => {
+  it('does not report the height slope as binding when the 23 m ceiling stops the building', () => {
     expect(r.tracks?.lowrise.binding).not.toContain('B-HEIGHT');
     expect(slopeRow?.binding).toBe(false);
     expect(slopeRow?.valueUsed.text).not.toMatch(/the slope stops/);
+  });
+
+  it('names the 23 m ceiling in the binding rules and in the limit sentence', () => {
+    expect(r.tracks?.lowrise.binding).toContain('B-HR');
+    expect(c?.limit?.sentence).toMatch(/the low-rise limit of 23 m stops the building at 7 floors/);
+    expect(c?.limit?.unusedArea).toBe((r.tracks?.lowrise.cap ?? 0) - (c?.floorArea ?? 0));
   });
 });

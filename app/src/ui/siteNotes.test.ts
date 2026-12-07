@@ -48,7 +48,7 @@ describe('siteNotes', () => {
       roads: [road(SUKHUMVIT_NAME, [[-200, 85], [200, 85]])],
     });
     expect(notes.map((n) => n.code)).toEqual(['buildings', 'road-surface', 'sukhumvit']);
-    expect(notes[0].message).toMatch(/^The plot covers 3 existing buildings/);
+    expect(notes[0].message).toBe('Assumes the 3 existing buildings are cleared.');
     expect(notes[2].message).toBe('The plot is within 50 m of Sukhumvit Road: check the official map for the Sukhumvit frontage.');
   });
 
@@ -60,7 +60,7 @@ describe('siteNotes', () => {
       roads: [road(`${SUKHUMVIT_NAME} 49`, [[-200, 45], [200, 45]]), road(SUKHUMVIT_NAME, [[-200, 91], [200, 91]])],
     });
     expect(notes.map((n) => n.code)).toEqual(['buildings']);
-    expect(notes[0].message).toMatch(/^The plot covers 1 existing building,/);
+    expect(notes[0].message).toBe('Assumes the existing building is cleared.');
   });
 
   it('needs three corners', () => {

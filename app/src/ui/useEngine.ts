@@ -43,7 +43,8 @@ export function useEngine(site: SiteData | null): void {
         const current = useCaseStore.getState().inputs === inputs;
         if (r) {
           if (r.status === 'ok') {
-            results().applyResult(r, inputs, current && !dirty);
+            const now = current && !dirty;
+            results().applyResult(r, inputs, now, now && !useCaseStore.getState().dragging);
             if (current) window.clearTimeout(staleTimer);
           } else if (current) {
             results().applyProblems(r.problems);

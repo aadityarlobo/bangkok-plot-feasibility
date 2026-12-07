@@ -29,6 +29,18 @@ export function englishRoadName(thai: string | null): string | null {
   return null;
 }
 
+/** The road name to show in English sentences: the English name where known, else the Thai name. */
+export function shownRoadName(thai: string | null): string | null {
+  return englishRoadName(thai) ?? thai;
+}
+
+const THAI_DIGITS = '๐๑๒๓๔๕๖๗๘๙';
+
+/** Thai numerals written as Latin digits, e.g. the plan road code ข๔๑ as ข41. */
+export function latinDigits(text: string): string {
+  return text.replace(/[๐-๙]/g, (d) => String(THAI_DIGITS.indexOf(d)));
+}
+
 const STATIONS: Record<string, string> = {
   'ทองหล่อ': 'Thong Lo',
   'พร้อมพงษ์': 'Phrom Phong',

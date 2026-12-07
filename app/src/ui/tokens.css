@@ -3,7 +3,7 @@
   Each hue has one job and is used identically in the panels and in the map layers
   (src/scene/colours.ts reads these variables at run time).
 
-    Monday yellow     --accent          fill behind dark text: the one primary action, selected states
+    Monday yellow     --accent          fill behind dark text: the one primary action and the selected design
     Tuesday pink      --edge-road       the plot's road edges and their handles
     Wednesday green   --rule-area       floor area
     Thursday orange   --rule-setback    setbacks
@@ -11,7 +11,9 @@
     Saturday purple   --rule-height     height slope
     Sunday red        --fail            failed checks and errors, always with an icon and words
 
-  Neutral ink draws neighbour edges, the zone outline and the context buildings.
+  Neutral ink draws neighbour edges, the zone outline, the context buildings and selected controls.
+  The map graphics (--map-road, --map-setback) are deeper shades of the same hues that hold 3:1 against
+  the map ground in their theme.
   Every hue has a soft tint (chips, row backgrounds) and a text shade that holds 4.5:1 on the glass
   in its theme; src/ui/contrast.test.ts checks the text pairs over the lightest and darkest map.
 */
@@ -22,9 +24,9 @@
 
   /* ink */
   --ink: #16171a;
-  --ink-muted: #45474d;
+  --ink-muted: #464646;
   --focus: #16171a;
-  --field-border: #7d8087;
+  --field-border: #808080;
 
   /* glass surfaces */
   --glass-bg: rgba(255, 255, 255, 0.84);
@@ -62,7 +64,7 @@
   --edge-road: #e86a9a;
   --edge-road-tint: rgba(232, 106, 154, 0.15);
   --edge-road-text: #9c2656;
-  --edge-neighbour: #2b2c30;
+  --edge-neighbour: #2c2c2c;
   --edge-waterway: #4f6b80;
 
   /* Sunday red */
@@ -70,23 +72,28 @@
   --fail-tint: rgba(214, 69, 69, 0.13);
   --fail-text: #a82a2a;
 
-  /* map */
+  /* map: neutral greys; the result is the only white thing on it */
   --map-ground: #f3f2ee;
   --road-surface: #ffffff;
-  --zone-outline: #3a3b40;
-  --context-building: #dcdbd7;
-  --context-building-unknown: #e7dfcf;
-  --context-building-tall: #c6c5c0;
+  --zone-outline: #3c3c3c;
+  --context-building: #cbcbcb;
+  --context-building-unknown: #dedede;
+  --context-building-tall: #b3b3b3;
+  --ghost-outline: #6b6b6b;
+  /* map graphics hold 3:1 against the ground */
+  --map-road: #d6497f;
+  --map-setback: #c96a0a;
 
-  /* results on the map: the allowed space as neutral glass, a design as stacked plates */
-  --envelope: #6f7f95;
-  --envelope-cut: #8466c2;
-  --envelope-plate: #4d5868;
-  --floor-a: #fffdf7;
-  --floor-b: #d8d2c4;
+  /* results on the map: the allowed space as edges over a faint neutral fill, a design as edged plates */
+  --envelope: #8c8c8c;
+  --envelope-edge: #4d4d4d;
+  --floor-a: #fdfdfc;
+  --floor-b: #f1f1ef;
+  --floor-edge: #3a3a3a;
+  --compare-edge: #16171a;
   --planted: #a8cdf2;
-  --fire-lane: #2f7fd1;
-  --map-label: #3f4146;
+  --fire-lane: #1d5592;
+  --map-label: #404040;
   --map-label-halo: rgba(255, 255, 255, 0.92);
   --station: #16171a;
   --handle-bg: #ffffff;
@@ -95,13 +102,13 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --ink: #f2f2f3;
-  --ink-muted: #b4b4b9;
+  --ink: #f2f2f2;
+  --ink-muted: #b5b5b5;
   --focus: #ffffff;
-  --field-border: #85858c;
+  --field-border: #888888;
 
-  --glass-bg: rgba(18, 18, 20, 0.8);
-  --glass-bg-solid: #141416;
+  --glass-bg: rgba(18, 18, 18, 0.8);
+  --glass-bg-solid: #141414;
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-hairline: rgba(255, 255, 255, 0.06);
   --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
@@ -131,7 +138,7 @@
   --edge-road: #f08ab2;
   --edge-road-tint: rgba(240, 138, 178, 0.16);
   --edge-road-text: #f59ac0;
-  --edge-neighbour: #e3e3e6;
+  --edge-neighbour: #e3e3e3;
   --edge-waterway: #9db7c9;
 
   --fail: #e86161;
@@ -139,22 +146,26 @@
   --fail-text: #f59a9a;
 
   --map-ground: #000000;
-  --road-surface: #1b1b1d;
-  --zone-outline: #c9c9cd;
-  --context-building: #2b2b2e;
-  --context-building-unknown: #38332a;
-  --context-building-tall: #3b3b40;
+  --road-surface: #5e5e5e;
+  --zone-outline: #c9c9c9;
+  --context-building: #474747;
+  --context-building-unknown: #383838;
+  --context-building-tall: #555555;
+  --ghost-outline: #9a9a9a;
+  --map-road: #f08ab2;
+  --map-setback: #f7a95c;
 
-  --envelope: #a9b8cc;
-  --envelope-cut: #b49be8;
-  --envelope-plate: #c9d2de;
-  --floor-a: #f4f2ec;
-  --floor-b: #b5b1a6;
+  --envelope: #d0d0d0;
+  --envelope-edge: #c4c4c4;
+  --floor-a: #ececec;
+  --floor-b: #dcdcdc;
+  --floor-edge: #262626;
+  --compare-edge: #f2f2f2;
   --planted: #2c5482;
-  --fire-lane: #5d9fe6;
-  --map-label: #c8c8cc;
+  --fire-lane: #7fb6f0;
+  --map-label: #c8c8c8;
   --map-label-halo: rgba(0, 0, 0, 0.9);
-  --station: #f2f2f3;
+  --station: #f2f2f2;
   --handle-bg: #16171a;
 }
 
@@ -162,6 +173,7 @@
   --font: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --radius-card: 22px;
   --radius-control: 12px;
+  --radius-bar: 16px;
   --radius-pill: 999px;
   --space-1: 6px;
   --space-2: 10px;

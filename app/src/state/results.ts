@@ -15,12 +15,14 @@ export interface ResultsState {
   result: EngineResult | null;
   /** The inputs `result` was computed from. */
   resultFor: CaseInputs | null;
+  /** The last result for a settled outline (not mid-drag, not superseded): what an invalid edit falls back to. */
+  committed: EngineResult | null;
   /** Why the current input cannot be evaluated; empty when it can. */
   problems: Problem[];
   /** The shown result does not match the current input (invalid input, or an answer still pending). */
   stale: boolean;
   selected: DesignId | null;
-  /** Track whose allowed space is drawn. */
+  /** Track whose allowed space is drawn: always the selected design's track. */
   track: TrackId;
   /** Rule family highlighted on the map. */
   family: RuleFamily | null;
@@ -34,12 +36,12 @@ export interface ResultsState {
   mapShow: MapShow;
   dialog: Dialog;
 
-  applyResult(result: EngineResult, inputs: CaseInputs, current: boolean): void;
+  /** `settled`: the result is for the outline as it is now, after any drag was released. */
+  applyResult(result: EngineResult, inputs: CaseInputs, current: boolean, settled?: boolean): void;
   applyProblems(problems: Problem[]): void;
   markStale(): void;
   clear(): void;
   selectDesign(id: DesignId): void;
-  setTrack(t: TrackId): void;
   toggleFamily(f: RuleFamily): void;
   setFamily(f: RuleFamily | null): void;
   setPush(p: PushRequest): void;
@@ -58,6 +60,7 @@ export function defaultDesign(result: EngineResult): Design | null {
 export const useResultsStore = create<ResultsState>()((set, get) => ({
   result: null,
   resultFor: null,
+  committed: null,
   problems: [],
   stale: false,
   selected: null,
@@ -71,28 +74,20 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
   mapShow: 'both',
   dialog: null,
 
-  applyResult: (result, inputs, current) => {
-    const s = get();
-    const keep = s.selected ? result.designs.find((d) => d.id === s.selected && d.available) : undefined;
-    const pick = keep ?? defaultDesign(result);
-    const compare = s.compare && s.compare !== pick?.id && result.designs.some((d) => d.id === s.compare && d.available) ? s.compare : null;
-    set({
-      result,
-      resultFor: inputs,
-      problems: [],
-      stale: !current,
-      selected: pick?.id ?? null,
-      // The drawn track follows the design when the design changed underneath the user.
-      track: keep ? s.track : (pick?.track ?? (result.tracks?.tower.allowed ? 'tower' : 'lowrise')),
-      compare,
-    });
+  applyResult: (result, inputs, current, settled = current) => {
+    set(withResult(get(), result));
+    set({ resultFor: inputs, problems: [], stale: !current, ...(settled ? { committed: result } : {}) });
   },
 
-  applyProblems: (problems) => set({ problems, stale: true }),
+  // An invalid outline shows the last settled result, greyed, never a frame the user did not release.
+  applyProblems: (problems) => {
+    const s = get();
+    set({ problems, stale: true, ...(s.committed && s.result !== s.committed ? withResult(s, s.committed) : {}) });
+  },
   markStale: () => {
     if (!get().stale) set({ stale: true });
   },
-  clear: () => set({ result: null, resultFor: null, problems: [], stale: false, selected: null, family: null, push: null, pushed: null, pushFailed: false, pushNote: null, compare: null }),
+  clear: () => set({ result: null, resultFor: null, committed: null, problems: [], stale: false, selected: null, family: null, push: null, pushed: null, pushFailed: false, pushNote: null, compare: null }),
 
   selectDesign: (id) => {
     const s = get();
@@ -100,7 +95,6 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
     if (!d || !d.available) return;
     set({ selected: id, track: d.track, push: null, pushed: null, pushFailed: false, pushNote: null, compare: s.compare === id ? null : s.compare });
   },
-  setTrack: (track) => set({ track }),
   toggleFamily: (f) => set((s) => ({ family: s.family === f ? null : f })),
   setFamily: (family) => set({ family }),
   setPush: (push) => set({ push, pushed: null, pushFailed: false, pushNote: null }),
@@ -113,6 +107,16 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
   setMapShow: (mapShow) => set({ mapShow }),
   openDialog: (dialog) => set({ dialog }),
 }));
+
+/** The selection after a new result: keep the picked design when it is still offered. */
+function withResult(s: ResultsState, result: EngineResult): Pick<ResultsState, 'result' | 'selected' | 'track' | 'compare'> {
+  const keep = s.selected ? result.designs.find((d) => d.id === s.selected && d.available) : undefined;
+  const pick = keep ?? defaultDesign(result);
+  const compare = s.compare && s.compare !== pick?.id && result.designs.some((d) => d.id === s.compare && d.available) ? s.compare : null;
+  return { result, selected: pick?.id ?? null, track: pick?.track ?? allowedTrack(result), compare };
+}
+
+const allowedTrack = (result: EngineResult): TrackId => (result.tracks?.tower.allowed || !result.tracks?.lowrise.allowed ? 'tower' : 'lowrise');
 
 /** The design on screen: the pushed version when a push has an answer, else the engine's own. */
 export function shownDesign(s: Pick<ResultsState, 'result' | 'selected' | 'pushed'>): Design | null {

@@ -3,22 +3,29 @@
 
 import { MODEL, RULES } from '../rules';
 import type { LngLat } from '../types';
-import type { Env } from './env';
+import { difference } from './clipper';
+import type { Stop } from './design';
+import type { Cap, Env } from './env';
 import { capForClass } from './env';
 import { clipConvex, mpolyArea, pointInPoly, pointSegDist, polyArea, polySegs, ringSignedArea, segSetDist } from './geom';
 import type { MPoly, Poly, Ring } from './geom';
 import { fbDistance, slopeExcess } from './height';
 import type { HeightModel } from './height';
-import { classify, facade, laneBand, laneClearance, requiredOpen } from './measure';
+import { classify, facade, laneBand, laneClearance, openBasis, requiredOpen } from './measure';
 import { cornerSplays, lowriseSetbacks, setbackSegments, towerSetbacks } from './setbacks';
-import { areaR, areaUp, fmt2, fmtArea, fmtInt, fmtM1, fmtM2, fmtPct, h1, r2 } from './round';
-import type { CheckRow, Design, DesignId, LngLatMulti, LngLatPolygon, PushRequest, TrackId } from './types';
+import { areaR, areaUp, fmt1, fmt2, fmtArea, fmtInt, fmtM1, fmtM2, fmtPct, h1, ratioShown } from './round';
+import type { CheckRow, Design, DesignId, Limit, LngLatMulti, LngLatPolygon, OpenSpaceFacts, PushRequest, TrackId, UsableArea } from './types';
 import { SLOPE_FACTOR } from './plotctx';
 
 const FRONT = RULES['B-FRONT'].params;
 const LANE = RULES['B-FIRE'].params;
 const TWO = RULES['B-HEIGHT-2'].params;
 const BONUS = RULES['Z-BONUS'].params;
+const HR = RULES['B-HR'].params;
+const FACADE = RULES['B-FACADE'].params;
+const OFFICE = RULES['Z-USE-OFFICE'].params;
+/** Area comparisons on finished plates allow this much for the round trip through longitude and latitude and the 1 mm grid, sq m. */
+const AREA_TOL = 0.01;
 
 export interface DesignDraft {
   id: DesignId;
@@ -26,7 +33,8 @@ export interface DesignDraft {
   track: TrackId;
   floors: Poly[];
   podiumFloors: number;
-  limit: Design['limit'];
+  /** What stopped the design as built; null for pushed and unavailable designs. */
+  stop: Stop | null;
   hm: HeightModel;
   reasons: string[];
   notes: string[];
@@ -49,7 +57,11 @@ function insidePlot(env: Env, plate: Poly): boolean {
 function setbackShortfall(env: Env, floors: Poly[], distances: number[]): { short: number; edge: number } {
   const segs = setbackSegments(env.ctx);
   let worst = { short: 0, edge: -1 };
+  // A plate repeated on several floors is measured once (a repeat cannot beat the worst so far).
+  const seen = new Set<Poly>();
   for (const plate of floors) {
+    if (seen.has(plate)) continue;
+    seen.add(plate);
     const ps = polySegs(plate);
     const inside = insidePlot(env, plate);
     segs.forEach((s, i) => {
@@ -61,7 +73,7 @@ function setbackShortfall(env: Env, floors: Poly[], distances: number[]): { shor
   return worst;
 }
 
-function bonusCondition(env: Env, gfaCapNoBonus: number): string {
+export function bonusCondition(env: Env, gfaCapNoBonus: number): string {
   const extra = env.plotArea * env.zone.far * (env.input.bonusPct / 100);
   switch (env.input.bonusRoute) {
     case 'affordable':
@@ -78,30 +90,89 @@ function bonusCondition(env: Env, gfaCapNoBonus: number): string {
   }
 }
 
-function parking(env: Env, gfa: number): { spaces: number; area: number; units: number | null; saleable: number } {
+/**
+ * Parking and the sellable (or lettable) area, in this order: net area = floor area minus parking (when parking
+ * counts toward floor area), then sellable = net area times the share. Units fill the sellable area.
+ */
+function parking(env: Env, gfa: number): { spaces: number; area: number; units: number | null; usable: UsableArea } {
   const p = env.type.params;
   const byArea = Math.ceil(gfa / p.parkingAreaPerSpace - 1e-9);
   const per = MODEL.parkingAreaPerSpace;
-  const share = env.input.sellableShare * gfa;
+  const share = env.input.sellableShare;
   const counted = env.input.countParking;
-  if (!env.type.hasUnits || p.parkingUnitMinSize === null || p.parkingPerUnit === null) {
-    const area = byArea * per;
-    return { spaces: byArea, area, units: null, saleable: Math.max(0, Math.floor(share - (counted ? area : 0))) };
+  const sellableOf = (spaces: number): number => Math.floor(Math.max(0, gfa - (counted ? spaces * per : 0)) * share + 1e-9);
+  let spaces = byArea;
+  let units: number | null = null;
+  if (env.type.hasUnits && p.parkingUnitMinSize !== null && p.parkingPerUnit !== null) {
+    const u = env.input.avgUnit;
+    const perUnit = u >= p.parkingUnitMinSize ? p.parkingPerUnit : 0;
+    const need = (k: number): number => Math.max(byArea, Math.ceil(k * perUnit - 1e-9));
+    // Parking inside floor area comes off the net area; find the most units that still fit their own parking.
+    let k = Math.max(0, Math.floor(sellableOf(byArea) / u + 1e-9));
+    while (k > 0 && k * u > sellableOf(need(k)) + 1e-9) k--;
+    units = k;
+    spaces = need(k);
   }
-  const u = env.input.avgUnit;
-  const perUnit = u >= p.parkingUnitMinSize ? p.parkingPerUnit : 0;
-  if (!counted) {
-    const units = Math.floor(share / u + 1e-9);
-    const spaces = Math.max(byArea, Math.ceil(units * perUnit - 1e-9));
-    return { spaces, area: spaces * per, units, saleable: Math.floor(share) };
-  }
-  // Parking inside floor area comes off the sellable area; find the most units that still fit.
-  let units = Math.max(0, Math.floor(share / u));
-  while (units > 0 && units * u + Math.max(byArea, Math.ceil(units * perUnit)) * per > share + 1e-9) units--;
-  const spaces = Math.max(byArea, Math.ceil(units * perUnit));
-  return { spaces, area: spaces * per, units, saleable: Math.max(0, Math.floor(share - spaces * per)) };
+  const area = spaces * per;
+  const parkingArea = counted ? area : 0;
+  const netArea = Math.max(0, gfa - parkingArea);
+  const sellable = sellableOf(spaces);
+  const word = env.type.saleableWord;
+  const pct = fmtPct(share);
+  const sentence = counted
+    ? `${fmtArea(gfa)} of floor area minus ${fmtArea(parkingArea)} of parking (${fmtInt(spaces)} spaces at ${per} sq m) leaves ${fmtArea(netArea)}; ${pct} of that is ${fmtArea(sellable)} ${word}.`
+    : `${fmtArea(gfa)} of floor area, with parking in basements outside it; ${pct} of that is ${fmtArea(sellable)} ${word}.`;
+  return { spaces, area, units, usable: { parkingArea, netArea, share, sellable, word, sentence } };
 }
 
+/** Plain words for the height a stack ending names. */
+function endWords(end: NonNullable<Stop['end']>, floors: number): string {
+  const n = `${floors} floor${floors === 1 ? '' : 's'}`;
+  if (end.end === 'slope') return `the height slope stops the building at ${n}`;
+  if (end.end === 'lowriseCeiling') return `the low-rise limit of ${HR.heightThreshold} m stops the building at ${n}`;
+  return `a taller low-rise building would need wider setbacks and hold less, so it stops at ${n}`;
+}
+
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The shown limit of a design built by the engine: what stopped it, in a finished sentence with the numbers. */
+function limitOf(env: Env, s: Stop, cap: Cap, gfa: number, floors: number, ground: number, open: OpenSpaceFacts, plantedReq: number): Limit {
+  const unusedArea = Math.max(0, cap.disp - gfa);
+  const lost = `${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} cannot be used`;
+  if (s.choice) {
+    return {
+      kind: 'openSpace',
+      ruleId: open.ruleId,
+      sentence: `This design keeps ${fmtArea(open.provided)} open by choice, more than the ${fmtArea(open.required)} required; ${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} is left unbuilt.`,
+      unusedArea,
+    };
+  }
+  if (s.capped) {
+    if (s.shortOfCap > 0) return { kind: 'minPlate', ruleId: cap.ruleId, sentence: `The floor area cap is reached; the last ${fmtArea(s.shortOfCap)} is too small for another floor.`, unusedArea };
+    const sentence =
+      cap.kind === 'area30k'
+        ? `The ${fmtArea(cap.disp)} limit is reached: above it the plot needs ${fmt2(FRONT.minFrontage)} m of frontage on a road at least ${fmt2(FRONT.largeRoadWidth)} m wide.`
+        : cap.kind === 'officeUse'
+          ? `The ${fmtArea(cap.disp)} office limit is reached: above it an office needs a road at least ${OFFICE.minRoadWidth} m wide or a station within ${OFFICE.stationRadius} m.`
+          : cap.kind === 'lowriseCeiling'
+            ? `The low-rise limit of ${fmtArea(cap.disp)} is reached: from ${fmtArea(cap.disp + 1)} the building is extra-large and follows the tower rules.`
+            : `The floor area cap of ${fmtArea(cap.disp)} is reached at ${floors} floor${floors === 1 ? '' : 's'}.`;
+    return { kind: cap.kind, ruleId: cap.ruleId, sentence, unusedArea };
+  }
+  if (s.trim) {
+    const what =
+      s.trim === 'openSpace'
+        ? `Open space (${open.basisLabel}, ${fmtArea(open.required)})`
+        : s.trim === 'planted'
+          ? `Planted ground (${fmtPct(env.zone.plantedShare)} of the required open space, ${fmtArea(plantedReq)})`
+          : `The road-facing line rule (longer than 1/${FACADE.perimeterDivisor} of the plate's perimeter, within ${FACADE.maxDistance} m of the road)`;
+    const ruleId = s.trim === 'openSpace' ? open.ruleId : s.trim === 'planted' ? 'Z-GREEN' : 'B-FACADE';
+    const tail = s.end ? ` and ${endWords(s.end, floors)}` : '';
+    return { kind: s.trim, ruleId, sentence: `${what} trims the ground plate to ${fmtArea(ground)}${tail}; ${lost}.`, unusedArea };
+  }
+  if (s.end) return { kind: s.end.end, ruleId: s.end.rule, sentence: `${capitalise(endWords(s.end, floors))}; ${lost}.`, unusedArea };
+  return { kind: 'slope', ruleId: 'B-HEIGHT', sentence: `The height slope stops the building at ${floors} floors; ${lost}.`, unusedArea };
+}
 const row = (ruleId: string, label: string, required: string, provided: string, pass: boolean | null, note = ''): CheckRow => ({ ruleId, label, required, provided, pass, note });
 
 export function finishDesign(env: Env, d: DesignDraft): Design {
@@ -138,6 +209,9 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
   const plantedReq = env.zone.plantedShare * req.value;
   const plantedReqDisp = areaUp(plantedReq);
   const pk = parking(env, gfaDisp);
+  const largest = req.parts.reduce((p, q) => (q.value > p.value ? q : p));
+  const basis = openBasis(env, largest.ruleId);
+  const openSpace: OpenSpaceFacts = { required: reqDisp, provided: openDisp, basis: basis.basis, basisLabel: basis.label, ruleId: largest.ruleId };
 
   const checklist: CheckRow[] = [];
   // Use.
@@ -220,17 +294,27 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
     const ok = laneShort.short <= MODEL.geometryTolerance;
     checklist.push(row('B-FIRE', 'Fire lane', `${fmtM2(LANE.width)} clear all round, reaching the road`, ok ? 'Fits in the ring around the building' : 'Broken', ok, ok ? '' : `Short by ${fmtM2(laneShort.short)} on edge ${env.ctx.edges[laneShort.edge].orig + 1}.`));
   }
-  // Open space and planting.
-  const binding = req.parts.reduce((p, q) => (q.value > p.value ? q : p));
-  const openOk = openDisp >= reqDisp && openExact >= req.value - 1e-9;
-  checklist.push(row(binding.ruleId, 'Open space', `≥ ${fmtArea(reqDisp)}`, fmtArea(openDisp), openOk, `Largest of: ${req.parts.map((q) => `${q.ruleId} ${fmtArea(areaUp(q.value))}`).join(', ')}.`));
-  const plantedOk = plantedDisp >= plantedReqDisp && plantedExact >= plantedReq - 1e-9;
+  // Open space and planting. A shortfall within the shown precision would read "480 of 480, Fail", so a
+  // failing figure that rounds up to the requirement is shown to 0.1 sq m, rounded down.
+  const shown = (exact: number, disp: number, ok: boolean, need: number): string => (!ok && disp >= need ? `${fmt1(Math.floor(exact * 10) / 10)} sq m` : fmtArea(disp));
+  const openOk = openDisp >= reqDisp && openExact >= req.value - AREA_TOL;
+  checklist.push(
+    row(
+      largest.ruleId,
+      'Open space',
+      `≥ ${fmtArea(reqDisp)} (${basis.label})`,
+      shown(openExact, openDisp, openOk, reqDisp),
+      openOk,
+      `Largest of: ${req.parts.map((q) => `${openBasis(env, q.ruleId).label} ${fmtArea(areaUp(q.value))}`).join('; ')}.`,
+    ),
+  );
+  const plantedOk = plantedDisp >= plantedReqDisp && plantedExact >= plantedReq - AREA_TOL;
   checklist.push(
     row(
       'Z-GREEN',
       'Planted ground',
       `≥ ${fmtArea(plantedReqDisp)} (${fmtPct(env.zone.plantedShare)} of required open space)`,
-      fmtArea(plantedDisp),
+      shown(plantedExact, plantedDisp, plantedOk, plantedReqDisp),
       plantedOk,
       laneOn && !input.fireLanePlanted ? 'The paved fire lane is not counted as planted.' : '',
     ),
@@ -266,6 +350,12 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
   checklist.push(row('N-NOT-MODELLED', 'Hotels and retail', 'Own conditions in this zone', 'Not modelled', null));
 
   const valid = checklist.every((c) => c.pass !== false);
+  const trackCap = d.track === 'tower' ? env.towerCap : env.lowCap;
+  const limit = d.stop && m > 0 ? limitOf(env, d.stop, trackCap, gfaDisp, m, coverage, openSpace, plantedReqDisp) : null;
+  // Drawn ground: only for a design that will be shown (a failed build attempt is discarded unseen).
+  const drawn = ground !== null && (valid || d.pushed !== null);
+  const open: MPoly = drawn ? difference([[env.ctx.ring]], [ground]) : [];
+  const planted = drawn && lane && !input.fireLanePlanted ? difference(open, lane) : open;
   return {
     id: d.id,
     name: d.name,
@@ -277,24 +367,34 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
     floors: floorRows,
     floorsCount: m,
     floorArea: gfaDisp,
-    far: r2(gfaDisp / env.plotArea),
+    far: ratioShown(gfaDisp, env.plotAreaDisp),
     height: { roofDeck: h1(roofDeck), withRoof: h1(roofDeck + input.roofAllowance) },
+    heights: {
+      roofDeck: { value: h1(roofDeck), label: 'Height to the roof deck' },
+      withRoof: { value: h1(roofDeck + input.roofAllowance), label: 'Height with the roof allowance' },
+    },
     highRise: cls.highRise,
     extraLarge: cls.extraLarge,
     classLabel: classLabel(cls),
     groundCoverage: coverage,
     openRequired: reqDisp,
     openProvided: openDisp,
+    openSpace,
     plantedRequired: plantedReqDisp,
     plantedProvided: plantedDisp,
     fireLane: lane ? mpolyToLngLat(env, lane) : null,
+    plantedPolygons: mpolyToLngLat(env, planted),
+    openPolygons: mpolyToLngLat(env, open),
+    fireLanePolygons: lane ? mpolyToLngLat(env, lane) : [],
     units: pk.units,
     parkingSpaces: pk.spaces,
     parkingArea: pk.area,
-    saleableArea: pk.saleable,
+    saleableArea: pk.usable.sellable,
     saleableWord: env.type.saleableWord,
+    usable: pk.usable,
     podiumFloors: d.podiumFloors,
-    limit: d.limit,
+    limit,
+    limitKind: d.stop && !d.stop.choice && m > 0 ? (d.stop.capped ? 'cap' : 'height') : null,
     checklist,
     notes: d.notes,
   };
@@ -313,6 +413,6 @@ function classLabel(c: { highRise: boolean; extraLarge: boolean }): string {
 
 /** An empty design with its reasons, for a design that cannot be built. */
 export function unavailable(env: Env, id: DesignId, name: string, track: TrackId, reasons: string[], hm: HeightModel): Design {
-  const d = finishDesign(env, { id, name, track, floors: [], podiumFloors: 0, limit: null, hm, reasons, notes: [], pushed: null });
+  const d = finishDesign(env, { id, name, track, floors: [], podiumFloors: 0, stop: null, hm, reasons, notes: [], pushed: null });
   return { ...d, available: false, valid: false, checklist: [] };
 }

@@ -4,17 +4,18 @@ import { MODEL, RULES } from '../rules';
 import { finishDesign, unavailable } from './checks';
 import type { Env } from './env';
 import { fillDraft, insetDraft, slimDraft } from './design';
-import type { Prepared } from './design';
+import type { Prepared, StackEnd, Stop } from './design';
 import { mpolyArea, mpolyPoints } from './geom';
 import type { MPoly, Poly } from './geom';
 import { heightModel } from './height';
 import type { HeightModel } from './height';
+import { facade } from './measure';
 import { openPlate } from './morph';
 import { cornerSplays, footprintOf, lowriseSetbacks, towerSetbacks } from './setbacks';
 import type { EdgeRule } from './setbacks';
 import { buildStack } from './stack';
 import type { Stack } from './stack';
-import { fmtM2, h1 } from './round';
+import { areaR, fmtM2, h1 } from './round';
 import type { Design, DesignId, TrackId } from './types';
 
 const FRONT = RULES['B-FRONT'].params;
@@ -36,23 +37,53 @@ export interface TrackBuild {
   /** Local floors of the fill design (A or C) and of the other design, for attribution and D. */
   fill: Poly[];
   designs: Design[];
+  /** What stopped each design, parallel to designs (null when not available). */
+  stops: (Stop | null)[];
 }
 
-/** Build a design, nudging the rear trim a little further if the final check finds a rounding edge case. */
-function buildDesign(env: Env, id: DesignId, name: string, track: TrackId, hm: HeightModel, prepared: Prepared | string): { design: Design; floors: Poly[] } {
-  if (typeof prepared === 'string') return { design: unavailable(env, id, name, track, [prepared], hm), floors: [] };
+interface Built {
+  design: Design;
+  floors: Poly[];
+  stop: Stop | null;
+}
+
+/** Further cuts tried, as shares of the remaining plate depth, when the small nudges do not pass. */
+const SCAN_STEPS = 16;
+
+/**
+ * Build a design, nudging the rear trim further if the final check finds a case the search could not see
+ * (the clean-up of the plate changes its outline, and with it the road-facing line). A design is offered only
+ * when every pass/fail row of its own checklist passes; otherwise it is not available and says why.
+ */
+function buildDesign(env: Env, id: DesignId, name: string, track: TrackId, hm: HeightModel, prepared: Prepared | string): Built {
+  if (typeof prepared === 'string') return { design: unavailable(env, id, name, track, [prepared], hm), floors: [], stop: null };
   const make = prepared.build;
-  let last: { design: Design; floors: Poly[] } | null = null;
-  for (const shift of RETRY_SHIFTS) {
-    const d = make(shift);
-    if (typeof d === 'string') return last ?? { design: unavailable(env, id, name, track, [d], hm), floors: [] };
-    const design = finishDesign(env, { id, name, track, floors: d.floors, podiumFloors: d.podiumFloors, limit: d.limit, hm, reasons: [], notes: d.notes, pushed: null });
-    last = { design, floors: d.floors };
-    if (design.valid) return last;
+  const shifts: number[] = prepared.range ? [...RETRY_SHIFTS] : [0];
+  if (prepared.range) {
+    const room = prepared.t - prepared.range[0];
+    for (let k = 1; k < SCAN_STEPS; k++) {
+      const s = (room * k) / SCAN_STEPS;
+      if (s > RETRY_SHIFTS[RETRY_SHIFTS.length - 1]) shifts.push(s);
+    }
   }
-  const failed = last as { design: Design; floors: Poly[] };
-  const rows = failed.design.checklist.filter((c) => c.pass === false).map((c) => `${c.label}: ${c.note || c.provided}`);
-  return { design: { ...failed.design, reasons: [`Fails its own checklist: ${rows.join('; ')}`] }, floors: failed.floors };
+  let failed: Design | null = null;
+  let firstWhy: string | null = null;
+  for (const shift of shifts) {
+    const d = make(shift);
+    if (typeof d === 'string') {
+      firstWhy = firstWhy ?? d;
+      break;
+    }
+    // After the first failure, a plate whose road-facing line fails is skipped without the full checklist
+    // (that row would fail it): the scan only needs the first full failure, for the reason.
+    if (failed && d.floors.length && !facade(env, d.floors[0]).pass) continue;
+    const design = finishDesign(env, { id, name, track, floors: d.floors, podiumFloors: d.podiumFloors, stop: d.stop, hm, reasons: [], notes: d.notes, pushed: null });
+    if (design.valid) return { design, floors: d.floors, stop: d.stop };
+    failed = failed ?? design;
+  }
+  if (!failed) return { design: unavailable(env, id, name, track, [firstWhy ?? 'No floor plate of the minimum size fits.'], hm), floors: [], stop: null };
+  const rows = failed.checklist.filter((c) => c.pass === false).map((c) => `${c.label.toLowerCase()} (${c.note || `${c.provided}, needs ${c.required}`})`);
+  return { design: unavailable(env, id, name, track, [`No version of this design passes every rule here: it fails the ${rows.join('; the ')}.`], hm), floors: [], stop: null };
 }
 
 function unavailableBoth(env: Env, track: TrackId, reasons: string[], hm: HeightModel): Design[] {
@@ -64,7 +95,7 @@ function unavailableBoth(env: Env, track: TrackId, reasons: string[], hm: Height
 export function towerTrack(env: Env): TrackBuild {
   const ctx = env.ctx;
   const setbacks = towerSetbacks(ctx, env.input.fireLanePlanted);
-  const base: TrackBuild = { id: 'tower', allowed: false, reasons: [], setbacks, solvedFor: null, footprint: [], pieces: [], hm: null, stack: null, fill: [], designs: [] };
+  const base: TrackBuild = { id: 'tower', allowed: false, reasons: [], setbacks, solvedFor: null, footprint: [], pieces: [], hm: null, stack: null, fill: [], designs: [], stops: [null, null] };
   const fallbackHm = heightModel(ctx, ctx.ring);
   if (!env.frontage10) {
     const longest = ctx.chains.reduce<{ len: number; w: number } | null>((b, c) => {
@@ -84,10 +115,18 @@ export function towerTrack(env: Env): TrackBuild {
   }
   const slices = stack.levels.map((l) => l.chosen);
   const cap = env.towerCap;
-  const a = buildDesign(env, 'A', 'Full block', 'tower', hm, fillDraft(env, slices, cap, MODEL.minPlateTower));
+  const a = buildDesign(env, 'A', 'Full block', 'tower', hm, fillDraft(env, slices, cap, MODEL.minPlateTower, { end: 'slope', rule: 'B-HEIGHT' }));
   const b = buildDesign(env, 'B', 'Slim tower', 'tower', hm, slimDraft(env, slices, cap, MODEL.minPlateTower));
   if (b.design.available && a.design.available && sameFloors(a.floors, b.floors)) b.design.notes.push('Same as A on this plot: the height slope never narrows the plate before the cap.');
-  return { ...base, allowed: true, footprint, pieces, hm, stack, fill: a.floors, designs: [a.design, b.design] };
+  return { ...base, allowed: true, footprint, pieces, hm, stack, fill: a.floors, designs: [a.design, b.design], stops: [a.stop, b.stop] };
+}
+
+/** An upper bound on fillRows(...).disp over any rear trim of the first n slices. */
+function upperGfa(stack: Stack, n: number, capDisp: number): number {
+  let s = 0;
+  // A millimetre square in hand covers rounding in the clipped areas the search measures.
+  for (let k = 0; k < n; k++) s += areaR(stack.levels[k].chosenArea + 1e-3);
+  return Math.min(capDisp, s);
 }
 
 function sameFloors(p: Poly[], q: Poly[]): boolean {
@@ -101,10 +140,12 @@ export function lowriseTrack(env: Env): TrackBuild {
   while (h1((nMax + 1) * fh) < HR.heightThreshold) nMax++;
   const splays = cornerSplays(ctx);
   const cache = new Map<string, { footprint: MPoly; pieces: MPoly; hm: HeightModel; stack: Stack }>();
-  let best: { n: number; gfa: number; prep: Prepared; setbacks: EdgeRule[]; footprint: MPoly; pieces: MPoly; hm: HeightModel; stack: Stack } | null = null;
+  let best: { n: number; gfa: number; prep: Prepared; end: StackEnd; key: string; setbacks: EdgeRule[]; footprint: MPoly; pieces: MPoly; hm: HeightModel; stack: Stack } | null = null;
+  const keys: string[] = [];
   for (let n = 1; n <= nMax; n++) {
     const setbacks = lowriseSetbacks(ctx, n, n * fh);
     const key = setbacks.map((s) => s.distance.toFixed(4)).join('|');
+    keys[n] = key;
     let entry = cache.get(key);
     if (!entry) {
       const footprint = footprintOf(ctx, setbacks, splays);
@@ -114,21 +155,39 @@ export function lowriseTrack(env: Env): TrackBuild {
       cache.set(key, entry);
     }
     if (entry.stack.levels.length < n) continue;
-    const prep = fillDraft(env, entry.stack.levels.slice(0, n).map((l) => l.chosen), env.lowCap, MODEL.minPlateLowrise);
+    // Skip n when it cannot beat the best so far: the trimmed stack's shown total is at most the cap and at
+    // most the sum of the untrimmed slices' shown areas (trimming only shrinks a slice).
+    if (best && upperGfa(entry.stack, n, env.lowCap.disp) <= best.gfa) continue;
+    // Why the stack ends at n floors is settled once the best n is known (the object is read when the design is built).
+    const end: StackEnd = { end: 'slope', rule: 'B-HEIGHT' };
+    const prep = fillDraft(env, entry.stack.levels.slice(0, n).map((l) => l.chosen), env.lowCap, MODEL.minPlateLowrise, end);
     if (typeof prep === 'string') continue;
-    if (!best || prep.gfa > best.gfa) best = { n, gfa: prep.gfa, prep, setbacks, footprint: entry.footprint, pieces: entry.pieces, hm: entry.hm, stack: entry.stack };
+    if (!best || prep.gfa > best.gfa) best = { n, gfa: prep.gfa, prep, end, key, setbacks, footprint: entry.footprint, pieces: entry.pieces, hm: entry.hm, stack: entry.stack };
+  }
+  const top = best;
+  if (top) {
+    if (top.n === nMax) {
+      top.end.end = 'lowriseCeiling';
+      top.end.rule = 'B-HR';
+    } else if (keys[top.n + 1] !== top.key) {
+      // One more storey changes the setbacks: name the rule of the first edge whose setback grows.
+      const next = lowriseSetbacks(ctx, top.n + 1, (top.n + 1) * fh);
+      const grown = next.findIndex((s, i) => s.distance > top.setbacks[i].distance + 1e-9);
+      top.end.end = 'setbacks';
+      top.end.rule = grown >= 0 ? next[grown].ruleIds[0] : 'B-SIDE-BKK';
+    }
   }
   if (!best) {
     const sb = lowriseSetbacks(ctx, 1, fh);
     const hm = heightModel(ctx, ctx.ring);
     const why = `Not allowed: setbacks, the height slope and open space leave no ${MODEL.minPlateLowrise} sq m plate below ${HR.heightThreshold} m.`;
-    return { id: 'lowrise', allowed: false, reasons: [why], setbacks: sb, solvedFor: null, footprint: [], pieces: [], hm, stack: null, fill: [], designs: unavailableBoth(env, 'lowrise', [why], hm) };
+    return { id: 'lowrise', allowed: false, reasons: [why], setbacks: sb, solvedFor: null, footprint: [], pieces: [], hm, stack: null, fill: [], designs: unavailableBoth(env, 'lowrise', [why], hm), stops: [null, null] };
   }
   const chosen = best;
   const c = buildDesign(env, 'C', 'Low-rise', 'lowrise', chosen.hm, chosen.prep);
   const d = c.design.valid
-    ? buildDesign(env, 'D', 'Open low-rise', 'lowrise', chosen.hm, (() => { const d = insetDraft(env, c.floors, MODEL.minPlateLowrise); return typeof d === 'string' ? d : { build: () => d, gfa: d.gfaDisp }; })())
-    : { design: unavailable(env, 'D', 'Open low-rise', 'lowrise', ['Design C is not available.'], chosen.hm), floors: [] };
+    ? buildDesign(env, 'D', 'Open low-rise', 'lowrise', chosen.hm, (() => { const d = insetDraft(env, c.floors, MODEL.minPlateLowrise); return typeof d === 'string' ? d : { build: () => d, gfa: d.gfaDisp, range: null, t: 0 }; })())
+    : { design: unavailable(env, 'D', 'Open low-rise', 'lowrise', ['Design D is design C set back for more open space, and C does not fit here.'], chosen.hm), floors: [], stop: null };
   const stack: Stack = { levels: chosen.stack.levels.slice(0, chosen.n), next: chosen.stack.levels[chosen.n] ? { level: chosen.n + 1, pieces: chosen.stack.levels[chosen.n].pieces } : chosen.stack.next };
   return {
     id: 'lowrise',
@@ -142,5 +201,6 @@ export function lowriseTrack(env: Env): TrackBuild {
     stack,
     fill: c.floors,
     designs: [c.design, d.design],
+    stops: [c.stop, d.stop],
   };
 }

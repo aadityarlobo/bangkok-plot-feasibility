@@ -8,11 +8,11 @@ import { PlotSection } from './PlotSection';
 import { RoadsSection } from './RoadsSection';
 import { bonusCondition } from './view/model';
 
-export function InputsPanel() {
+export function InputsPanel({ ready }: { ready: boolean }) {
   const condition = useResultsStore((s) => bonusCondition(s.result));
   return (
     <>
-      <PlotSection />
+      <PlotSection ready={ready} />
       <EdgesSection />
       <RoadsSection />
       <BuildingSection bonusCondition={condition} />
