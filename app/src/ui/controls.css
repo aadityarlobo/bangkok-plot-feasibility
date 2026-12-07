@@ -133,7 +133,7 @@
   display: grid;
   place-items: center;
   min-width: 0;
-  min-height: calc(var(--target) - 6px);
+  min-height: var(--target);
   padding: 0 6px;
   border-radius: 9px;
   font-size: 12px;
@@ -218,7 +218,7 @@
 .stepper-input input {
   width: 6ch;
   min-width: 0;
-  min-height: calc(var(--target) - 2px);
+  min-height: var(--target);
   padding: 0;
   border: 0;
   background: transparent;

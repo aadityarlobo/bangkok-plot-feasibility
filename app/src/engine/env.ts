@@ -42,8 +42,12 @@ export interface Env {
   input: EngineInput;
   type: BuildingTypeEntry;
   zone: ZoneParams;
+  /**
+   * THE plot area: the outline's area rounded once to 0.1 sq m, as shown. Every legal figure (floor area caps,
+   * open-space shares, the bonus, the ratio shown) is computed from this one number, so the shown figures multiply out.
+   */
   plotArea: number;
-  /** Plot area as shown, to 0.1 sq m. */
+  /** Same as plotArea (kept for readers that name the shown figure). */
   plotAreaDisp: number;
   farRatio: number;
   /** Cap for a high-rise or extra-large building. */
@@ -106,7 +110,7 @@ export function buildEnv(input: EngineInput, site: EngineSite): Env {
   const type = BUILDING_TYPES[input.buildingType];
   const zone = ZONE_Y10_4;
   const farRatio = zone.far * (1 + input.bonusPct / 100);
-  const plotArea = ctx.area;
+  const plotArea = plotAreaShown(ctx.area);
   const frontage10 = qualifying(ctx, FRONT.minRoadWidth, FRONT.minFrontage);
   const frontage18 = qualifying(ctx, FRONT.largeRoadWidth, FRONT.minFrontage);
   const use = officeUse(ctx, type, site);
@@ -144,7 +148,7 @@ export function buildEnv(input: EngineInput, site: EngineSite): Env {
     type,
     zone,
     plotArea,
-    plotAreaDisp: plotAreaShown(plotArea),
+    plotAreaDisp: plotArea,
     farRatio,
     towerCap: { exact: tower, disp: areaDown(tower), reasons: towerReasons, kind: towerKind, ruleId: ruleOf(towerKind) },
     plainCap: { exact: plain, disp: areaDown(plain), reasons: plainReasons, kind: plainKind, ruleId: ruleOf(plainKind) },

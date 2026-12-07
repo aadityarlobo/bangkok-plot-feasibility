@@ -486,26 +486,45 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number):
     }
     return best;
   };
-  let best: Best | null = null;
-  let i = 0;
-  for (; i < order.length; i++) {
-    if (best && best.gfa >= cap.disp) break;
-    if (best && order[i].ub <= best.gfa) continue;
-    best = tryLevel(order[i].n, best);
-  }
-  // Once a plate reaches the cap, only a taller tower that also reaches it can replace it, and which one wins
-  // does not depend on the order tried: so the rest are tried tallest first and the first to reach the cap wins.
-  if (best && best.gfa >= cap.disp) {
-    const atCap = best;
-    const rest = order.slice(i).filter((c) => c.ub >= cap.disp && c.n > atCap.n).sort((a, b) => b.n - a.n);
-    for (const c of rest) {
-      best = tryLevel(c.n, atCap);
-      if (best !== atCap) break;
+  /** The best level, leaving out levels whose plate did not survive the clean-up when built. */
+  const choose = (skip: ReadonlySet<number>): Best | null => {
+    const levels = order.filter((c) => !skip.has(c.n));
+    let best: Best | null = null;
+    let i = 0;
+    for (; i < levels.length; i++) {
+      if (best && best.gfa >= cap.disp) break;
+      if (best && levels[i].ub <= best.gfa) continue;
+      best = tryLevel(levels[i].n, best);
     }
+    // Once a plate reaches the cap, only a taller tower that also reaches it can replace it, and which one wins
+    // does not depend on the order tried: so the rest are tried tallest first and the first to reach the cap wins.
+    if (best && best.gfa >= cap.disp) {
+      const atCap = best;
+      const rest = levels.slice(i).filter((c) => c.ub >= cap.disp && c.n > atCap.n).sort((a, b) => b.n - a.n);
+      for (const c of rest) {
+        best = tryLevel(c.n, atCap);
+        if (best !== atCap) break;
+      }
+    }
+    return best;
+  };
+  // The search measures the trimmed plate before the clean-up that removes parts narrower than the minimum
+  // width; a level whose trimmed plate then falls apart (an L whose arm the height slope narrows below 8 m)
+  // is left out and the next best level is used, so the slim tower is not refused while a plate fits.
+  const skip = new Set<number>();
+  let why: string | null = null;
+  for (let guard = 0; guard <= order.length; guard++) {
+    const found = choose(skip);
+    if (!found) break;
+    const first = buildSlim(env, slices, cap, minPlate, found, found.t);
+    if (typeof first === 'string') {
+      why = why ?? first;
+      skip.add(found.n);
+      continue;
+    }
+    return { build: (shift) => (shift === 0 ? first : buildSlim(env, slices, cap, minPlate, found, found.t - shift)), gfa: found.gfa, range: found.range, t: found.t };
   }
-  if (!best) return 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
-  const found = best;
-  return { build: (shift) => buildSlim(env, slices, cap, minPlate, found, found.t - shift), gfa: found.gfa, range: found.range, t: found.t };
+  return why ?? 'Open space, planted share and the road-facing line leave no plate of the minimum size.';
 }
 
 function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: { n: number; podium: boolean; cause: TrimCause | null; range: [number, number] }, t: number): Draft | string {
@@ -518,7 +537,11 @@ function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: {
     notes.push(`The tower stands on a one-storey podium that reaches forward to the setback line, so the road-facing line is within ${RULES['B-FACADE'].params.maxDistance} m of the road.`);
   }
   const clean = cleanStack(plates, minPlate);
-  if (!clean.length) return 'No floor plate of the minimum size fits.';
+  if (!clean.length) {
+    const first = plates[0] ? largestPiece(openPlate([plates[0]])) : null;
+    const left = first ? areaR(polyArea(first)) : 0;
+    return `Trimmed to meet the rules, the slim tower plate keeps only ${fmtInt(left)} sq m in parts at least ${2 * MODEL.openingRadius} m wide, under the ${minPlate} sq m minimum.`;
+  }
   const trim = t < best.range[1] - MODEL.checkTolerance ? (best.cause ?? 'facade') : null;
   const draft = finishFill(env, clean, cap, minPlate, notes, trim, { end: 'slope', rule: 'B-HEIGHT' });
   return { ...draft, podiumFloors: best.podium ? 1 : 0 };

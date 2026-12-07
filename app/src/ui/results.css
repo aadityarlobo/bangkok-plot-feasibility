@@ -2,7 +2,8 @@
    and the printed summary. Colours come from tokens.css. */
 
 /* Headline strip: fixed size, tabular figures, so nothing moves when numbers change. The answer is the
-   loudest text on screen (20 px); content scrolling under it fades out under a hairline. */
+   loudest text on screen (20 px). It sits above the scroll box, under a hairline; nothing shows through it,
+   and the scroll box rests on whole rows (map.css), so no row is left cut in half under it. */
 .headline {
   position: relative;
   flex: none;
@@ -10,19 +11,6 @@
   gap: 8px;
   padding: 14px 20px 12px;
   border-bottom: 1px solid var(--divider);
-}
-
-.panel .headline::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 12px;
-  background: linear-gradient(var(--glass-bg-solid), transparent);
-  opacity: 0.85;
-  pointer-events: none;
-  z-index: 2;
 }
 
 .panel-left .headline {
@@ -674,7 +662,7 @@
 }
 
 .segment-button {
-  min-height: calc(var(--target) - 6px);
+  min-height: var(--target);
   color: var(--ink);
   padding: 0 6px;
   border: 0;

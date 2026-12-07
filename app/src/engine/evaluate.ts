@@ -11,7 +11,7 @@ import { mpolyArea, polyArea } from './geom';
 import type { MPoly } from './geom';
 import { heightAtSetback } from './height';
 import { ruleRows } from './rows';
-import { areaDown, areaR, h1, plotAreaShown, r2 } from './round';
+import { areaDown, areaR, h1, r2 } from './round';
 import { lowriseTrack, towerTrack } from './tracks';
 import type { TrackBuild } from './tracks';
 import type { Attribution, BonusFacts, Design, EngineResult, Limit, Note, PlotFacts, Problem, TrackId, TrackResult } from './types';
@@ -29,13 +29,13 @@ function plotFacts(env: Env): PlotFacts {
   const ctx = env.ctx;
   const wahPerRai = THAI_UNITS.sqmPerRai / THAI_UNITS.sqmPerWah;
   const wahPerNgan = THAI_UNITS.sqmPerNgan / THAI_UNITS.sqmPerWah;
-  const tenths = Math.round((ctx.area / THAI_UNITS.sqmPerWah) * 10);
+  const tenths = Math.round((env.plotArea / THAI_UNITS.sqmPerWah) * 10);
   const rai = Math.floor(tenths / (wahPerRai * 10));
   const ngan = Math.floor((tenths - rai * wahPerRai * 10) / (wahPerNgan * 10));
   const wah = (tenths - rai * wahPerRai * 10 - ngan * wahPerNgan * 10) / 10;
   const byOrig = ctx.edges.slice().sort((a, b) => a.orig - b.orig);
   return {
-    area: plotAreaShown(ctx.area),
+    area: env.plotArea,
     rai,
     ngan,
     wah,
@@ -71,7 +71,7 @@ function fillIndex(t: TrackBuild): number {
 function trackLimit(env: Env, t: TrackBuild): Limit | null {
   if (!t.allowed) {
     if (t.id === 'tower' && t.stack && !t.stack.levels.length) {
-      return { kind: 'setbacks', ruleId: 'B-HR-SB', sentence: t.reasons[0] ?? '', unusedArea: env.towerCap.disp };
+      return { kind: 'setbacks', ruleId: 'B-HR-SB', sentence: t.reasons[0] ?? '', short: 'Tower setbacks leave no floor', unusedArea: env.towerCap.disp };
     }
     return null;
   }

@@ -106,8 +106,9 @@ describe('worked example (regulations.md section 3)', () => {
     expect(result.plot?.raiNganWah).toBe('0-3-99.6');
   });
 
-  it('floor area cap 12,787', () => {
-    expect(Math.floor(8 * A)).toBe(12787);
+  it('floor area cap 12,787 = 8 x the shown 1,598.4, rounded down', () => {
+    // The cap comes from the plot area as shown: 8 x 1,598.4 = 12,787.2, rounded down.
+    expect(Math.floor(8 * (Math.round(A * 10) / 10) + 1e-7)).toBe(12787);
     expect(result.tracks?.tower.cap).toBe(12787);
   });
 

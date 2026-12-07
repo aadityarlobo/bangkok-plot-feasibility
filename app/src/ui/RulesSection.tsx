@@ -3,25 +3,25 @@
 // verification, and selects that family on the map.
 
 import { useState } from 'react';
-import type { RuleRow } from '../engine';
+import type { Design, RuleRow } from '../engine';
 import type { RuleFamily } from '../rules';
 import { shownDesign, useResultsStore } from '../state/results';
 import { ChevronIcon, ExternalIcon, InfoIcon } from './icons';
-import { groupRules, isMapFamily, isVerified, plainText, ruleStatement, rulesForTrack, TRACK_LABEL, VERIFICATION_TEXT, verificationTag } from './view/model';
+import { groupRules, isMapFamily, limitsDesign, isVerified, plainText, ruleStatement, rulesForTrack, TRACK_LABEL, VERIFICATION_TEXT, verificationTag } from './view/model';
 
-function RuleItem({ row, uid, open, onToggle }: { row: RuleRow; uid: string; open: boolean; onToggle(): void }) {
+function RuleItem({ row, uid, open, limits, onToggle }: { row: RuleRow; uid: string; open: boolean; limits: boolean; onToggle(): void }) {
   const statement = ruleStatement(row.ruleId);
   const bodyId = `rule-body-${uid}`;
   const tag = verificationTag(row.verification);
   return (
-    <li className={`rule-row${row.binding ? ' is-binding' : ''}${row.informative ? ' is-informative' : ''}`}>
+    <li className={`rule-row${limits ? ' is-binding' : ''}${row.informative ? ' is-informative' : ''}`}>
       <button type="button" className="rule-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
         <span className="rule-main">
           <span className="rule-label">{plainText(row.label)}</span>
           <span className="rule-required">{plainText(row.required.text)}</span>
-          {row.binding || tag || row.informative ? (
+          {limits || tag || row.informative ? (
             <span className="rule-marks">
-              {row.binding ? <span className="rule-binding">Limits this plot</span> : null}
+              {limits ? <span className="rule-binding">Limits this plot</span> : null}
               {row.informative ? <span className="rule-mark">For information</span> : null}
               {tag ? (
                 <span className="rule-mark">
@@ -66,7 +66,9 @@ function RuleItem({ row, uid, open, onToggle }: { row: RuleRow; uid: string; ope
   );
 }
 
-function RuleGroups({ rows, index, open, onToggle }: { rows: RuleRow[]; index: Map<RuleRow, number>; open: Set<number>; onToggle(i: number, f: RuleFamily): void }) {
+// A rule is marked as the limit only when it is the engine's limit for the design on screen, so the
+// rules list can never name a different limit from the headline.
+function RuleGroups({ rows, index, open, design, onToggle }: { rows: RuleRow[]; index: Map<RuleRow, number>; open: Set<number>; design: Design | null; onToggle(i: number, f: RuleFamily): void }) {
   const family = useResultsStore((s) => s.family);
   const [shown, setShown] = useState<Set<RuleFamily>>(() => new Set());
   return (
@@ -89,14 +91,14 @@ function RuleGroups({ rows, index, open, onToggle }: { rows: RuleRow[]; index: M
           <summary className="rule-group-title">
             <span className="legend-swatch" aria-hidden="true" />
             <span className="rule-group-name">{g.label}</span>
-            {g.binding ? <span className="rule-binding">Limits this plot</span> : null}
+            {g.rows.some((r) => limitsDesign(r, design)) ? <span className="rule-binding">Limits this plot</span> : null}
             <span className="rule-group-count">{g.rows.length}</span>
             <ChevronIcon />
           </summary>
           <ul className="rule-list">
             {g.rows.map((row) => {
               const i = index.get(row) ?? 0;
-              return <RuleItem key={i} uid={String(i)} row={row} open={open.has(i)} onToggle={() => onToggle(i, g.family)} />;
+              return <RuleItem key={i} uid={String(i)} row={row} open={open.has(i)} limits={limitsDesign(row, design)} onToggle={() => onToggle(i, g.family)} />;
             })}
           </ul>
         </details>
@@ -133,7 +135,7 @@ export function RulesSection() {
         <h2 id="rules-heading" className="section-title">Rules for the {TRACK_LABEL[track].toLowerCase()}</h2>
         <span className="section-aside">{mine.length} rules</span>
       </div>
-      <RuleGroups rows={mine} index={index} open={open} onToggle={toggleRow} />
+      <RuleGroups rows={mine} index={index} open={open} design={design} onToggle={toggleRow} />
       {other.length ? (
         <details className="disclosure sub">
           <summary className="disclosure-summary">
@@ -142,7 +144,7 @@ export function RulesSection() {
             </h3>
           </summary>
           <div className="disclosure-body">
-            <RuleGroups rows={other} index={index} open={open} onToggle={toggleRow} />
+            <RuleGroups rows={other} index={index} open={open} design={null} onToggle={toggleRow} />
           </div>
         </details>
       ) : null}

@@ -51,6 +51,33 @@
   padding-top: 14px;
 }
 
+/* The results scroll box comes to rest on a whole section or row, never on a row cut in half at its top
+   edge under the headline. Only the results carry snap points, so the inputs scroll freely. The scroll
+   paddings match the box's own paddings. */
+.panel-scroll {
+  scroll-snap-type: y mandatory;
+  scroll-padding-top: 14px;
+  scroll-padding-bottom: 18px;
+}
+
+.app.is-medium .panel-scroll {
+  scroll-padding-top: 0;
+}
+
+.panel-scroll .results > *,
+.panel-scroll .results summary,
+.panel-scroll .results .rule-row,
+.panel-scroll .results .check-row {
+  scroll-snap-align: start;
+}
+
+/* The bottom is a resting place too; useRowAlignedEnd sets --end-room (under one row) so that it also
+   starts on a whole row. */
+.panel-scroll .results > :last-child {
+  scroll-snap-align: start end;
+  padding-bottom: var(--end-room, 0px);
+}
+
 .map-tools {
   position: absolute;
   top: 16px;

@@ -76,6 +76,11 @@ export class MapController {
     });
     this.overlay = new Overlay3D(container);
     this.map.on('style.load', () => this.install());
+    // The dark base map names a "wood-pattern" fill its sprite does not carry. Supply an empty (transparent)
+    // image for any such name, so the layer draws nothing, as before, without a console warning.
+    this.map.setMissingStyleImageResolver((id) => {
+      if (!this.map.hasImage(id)) this.map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
+    });
     this.loadStyle();
   }
 

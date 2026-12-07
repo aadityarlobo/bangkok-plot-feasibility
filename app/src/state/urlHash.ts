@@ -11,13 +11,14 @@
 import type { BonusPct, BonusRoute, BuildingType, CaseInputs, EdgeInput, LngLat, SiteData } from '../types';
 import { DEFAULT_INPUTS } from '../types';
 import { resolveEdges, userRoadKey, type EdgeDetail } from '../data/resolve';
-import { cornersFrom } from './plotEdits';
+import { cornersFrom, LINK_GRID_PER_DEGREE } from './plotEdits';
 
 export const LINK_FORMAT = '1';
 /** Bangkok Comprehensive Plan 2013 (B.E. 2556). */
 export const PLAN_VERSION = 'bkk2556';
 
-const SCALE = 1e7;
+/** Corners are stored on the store's own grid (plotEdits.snapToLinkGrid), so a link reopens identical corners. */
+const SCALE = LINK_GRID_PER_DEGREE;
 const BONUSES: readonly BonusPct[] = [0, 5, 10, 15, 20];
 const ROUTES: Record<string, BonusRoute> = { n: 'none', a: 'affordable', w: 'water', g: 'green' };
 const TYPES: Record<string, BuildingType> = { c: 'condo', o: 'office' };

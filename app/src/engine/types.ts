@@ -177,6 +177,8 @@ export interface Limit {
   ruleId: string;
   /** A finished plain sentence with the numbers, ready for the screen. */
   sentence: string;
+  /** The same limit in at most about six words, for a design card, e.g. "Reaches the 9,999 sq m low-rise limit". */
+  short: string;
   /** Displayed floor area cap minus displayed floor area, whole sq m (never negative). */
   unusedArea: number;
 }

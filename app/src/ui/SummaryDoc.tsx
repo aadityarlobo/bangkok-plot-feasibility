@@ -16,7 +16,7 @@ import { SectionDrawing } from './SectionDrawing';
 import { FEASIBILITY_SENTENCE } from './share';
 import { DATA_CREDIT, dateText, LICENCE_NOTE, MAP_CREDIT } from './sourcesText';
 import { useSiteNotes } from './useSiteNotes';
-import { noteTexts, shortTop } from './view/model';
+import { limitsDesign, noteTexts, shortTop } from './view/model';
 
 const ROUTE: Record<string, string> = { none: 'none', affordable: 'affordable housing', water: 'water retention', green: 'green building rating' };
 const KIND: Record<string, string> = { road: 'Road', neighbour: 'Neighbour', waterway: 'Waterway' };
@@ -270,7 +270,7 @@ function SummaryBody({ bundle }: { bundle: SiteBundle | null }) {
                 <tr key={i}>
                   <td>
                     {r.label}
-                    {r.binding ? <strong> Limits this plot.</strong> : null}
+                    {limitsDesign(r, usable) ? <strong> Limits this plot.</strong> : null}
                   </td>
                   <td>{r.required.text}</td>
                   <td>{docNumber.get(r.document) ?? ''}. {r.clause}</td>

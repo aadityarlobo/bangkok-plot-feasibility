@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { DEFAULT_INPUTS, type CaseInputs, type Corner, type EdgeInput, type EdgeKind, type LngLat, type SiteData } from '../types';
 import { resolveEdges, UNTOUCHED } from '../data/resolve';
-import { insertCorner as splitEdge, mergeCloseCorners, moveCorner, nearNeighbour, newCornerId, removeCorner as mergeAt } from './plotEdits';
+import { insertCorner as splitEdge, mergeCloseCorners, moveCorner, nearNeighbour, newCornerId, removeCorner as mergeAt, snapToLinkGrid } from './plotEdits';
 import { readThemePreference, saveThemePreference, type ThemePreference } from './theme';
 import { drawState } from './drawCheck';
 import { DRAW_MIN_ZOOM } from './view';
@@ -148,7 +148,7 @@ export const useCaseStore = create<CaseState>()((set, get) => {
     addCorner: (at) => {
       if (!get().drawing) return;
       record();
-      set((s) => ({ draft: [...s.draft, { id: newCornerId(), at }] }));
+      set((s) => ({ draft: [...s.draft, { id: newCornerId(), at: snapToLinkGrid(at) }] }));
     },
 
     finishDrawing: () => {
@@ -271,8 +271,10 @@ export const useCaseStore = create<CaseState>()((set, get) => {
 
     setSetting: (key, value) => patchInputs({ [key]: value }),
 
-    loadCase: (loaded, note = null) => {
+    loadCase: (given, note = null) => {
       record();
+      // Every corner on the link grid, whatever the caller passed (see snapToLinkGrid).
+      const loaded = { ...given, plot: given.plot.map((c) => ({ id: c.id, at: snapToLinkGrid(c.at) })) };
       // A link can carry corners closer than the merge distance; merge them now, as a drag would on release.
       const site = get().site;
       const merged = site ? mergeCloseCorners({ plot: loaded.plot, edges: loaded.edges }, (parts) => resolveEdges({ ...loaded, ...parts }, site)) : null;

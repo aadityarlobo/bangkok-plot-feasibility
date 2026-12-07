@@ -80,7 +80,7 @@ describe('passCount', () => {
 });
 
 describe('limitSentence', () => {
-  const limit = (kind: Limit['kind'], sentence: string): Limit => ({ kind, ruleId: 'Z-FAR', sentence, unusedArea: 0 });
+  const limit = (kind: Limit['kind'], sentence: string): Limit => ({ kind, ruleId: 'Z-FAR', sentence, short: 's', unusedArea: 0 });
 
   it('uses the engine sentence for what stops the design', () => {
     expect(sp(limitSentence(design({ limit: limit('cap', 'Limited by the floor area cap: 14,997 sq m of the 15,181 sq m allowed.') }), track()))).toBe(
@@ -100,8 +100,8 @@ describe('limitSentence', () => {
     expect(sp(limitSentence(design({ available: false, reasons: ['Not allowed: too narrow.'] }), track()))).toBe('Not allowed: too narrow.');
   });
 
-  it('falls back to the cap figures, then the engine note, when the engine sends no limit', () => {
-    expect(sp(limitSentence(design({ limit: null, floorArea: 15181 }), track()))).toBe('Limited by the floor area cap: 15,181 sq m of the 15,181 sq m allowed.');
+  it('falls back to the engine note, never a screen-made limit, when the engine sends no limit', () => {
+    expect(sp(limitSentence(design({ limit: null, floorArea: 15181 }), track()))).not.toMatch(/cap/);
     expect(sp(limitSentence(design({ limit: null, notes: ['Every plate of C inset by 1.4 m.'] }), track()))).toBe('Every plate of C inset by 1.4 m.');
   });
 });
@@ -149,9 +149,9 @@ describe('headline, cards and tables', () => {
     expect(t.total).toBe('1,599');
   });
 
-  it('design line prefers the engine note', () => {
+  it('design line is the engine short limit, else the engine note', () => {
     expect(sp(designLine(design({ notes: ['Trimmed 7.6 m from the rear.'] })))).toBe('Trimmed 7.6 m from the rear.');
-    expect(sp(designLine(design({ limit: { kind: 'cap', ruleId: 'Z-FAR', sentence: 's', unusedArea: 0 } })))).toBe('Reaches the floor area cap.');
+    expect(sp(designLine(design({ limit: { kind: 'lowriseCeiling', ruleId: 'B-XL', sentence: 's', short: 'Reaches the 9,999 sq m low-rise limit', unusedArea: 0 } })))).toBe('Reaches the 9,999 sq m low-rise limit');
   });
 
   it('compare rows show both designs', () => {

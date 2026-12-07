@@ -13,7 +13,8 @@ import { fmtInt } from '../../engine/round';
 import { cornersFrom } from '../../state/plotEdits';
 import { attributionFor, designSolids, envelopeSolids, focusGroundSolids, focusVolumeSolids } from '../../scene/resultSolids';
 import { EXAMPLE_POINTS, exampleCase } from '../examplePlot';
-import { MAP_FAMILIES, resultView, trackRefusal, type ResultView } from './model';
+import { limitsDesign, MAP_FAMILIES, resultView, trackRefusal, type ResultView } from './model';
+import { RULES } from '../../rules';
 
 const baked = (name: string): unknown => JSON.parse(readFileSync(new URL(`../../../../data/baked/${name}.json`, import.meta.url), 'utf8'));
 const site: SiteData = {
@@ -82,6 +83,31 @@ describe('example plot, end to end', () => {
     expect(failed.length).toBeGreaterThan(0);
     expect(failed.some((c) => /by|over/i.test(c.note))).toBe(true);
     expect(view.headline?.sentence).toMatch(/^Pushed past the rules: fails /);
+  });
+
+  it('shows plot 1,897.6 sq m and a cap of 15,180 = 8 x 1,897.6 rounded down (confirm review item 2)', () => {
+    expect(r.plot?.area).toBe(1897.6);
+    expect(r.tracks?.tower.cap).toBe(Math.floor(8 * 1897.6 + 1e-7));
+    expect(r.tracks?.tower.cap).toBe(15180);
+  });
+
+  it('the summary marks only the rule the engine limit names; open space is not marked on A (confirm review item 5)', () => {
+    for (const d of r.designs.filter((x) => x.available)) {
+      const marked = r.rules.filter((row) => limitsDesign(row, d)).map((row) => row.ruleId);
+      expect(marked, d.id).toEqual(d.limit ? r.rules.filter((row) => row.ruleId === d.limit?.ruleId).map((row) => row.ruleId) : []);
+    }
+    const a = r.designs.find((d) => d.id === 'A')!;
+    expect(a.openProvided).toBeGreaterThan(a.openRequired);
+    for (const id of ['Z-OSR', 'B-OPEN-BKK', 'B-OPEN-HR', 'B-OPEN-55']) {
+      const row = r.rules.find((x) => x.ruleId === id);
+      if (row) expect(limitsDesign(row, a), id).toBe(false);
+    }
+  });
+
+  it('no rule source names an internal file or service id (confirm review item 5)', () => {
+    for (const rule of Object.values(RULES)) {
+      expect(`${rule.source.document} ${rule.source.clause}`, rule.id).not.toMatch(/\.md\b|\.json\b|BMAGI|MapServer|check \d/);
+    }
   });
 
   it('switching to an office keeps the view clean', () => {

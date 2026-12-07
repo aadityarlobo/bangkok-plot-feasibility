@@ -11,16 +11,29 @@ export type PlotParts = Pick<CaseInputs, 'plot' | 'edges'>;
 /** Corners closer than this merge when a drag ends. */
 export const MERGE_DISTANCE_M = 0.3;
 
+/**
+ * The link's coordinate grid: corners are stored in whole units of 1e-7 degree, about 1.1 cm north-south and
+ * 1.1 cm east-west in Bangkok. Every corner is snapped to this grid when it enters the store (placed, dragged,
+ * inserted, loaded from the example or a link), so the engine only ever sees values a link reproduces exactly.
+ */
+export const LINK_GRID_PER_DEGREE = 1e7;
+
+/** A point on the link grid; decoding a link yields exactly these values, and encoding them is lossless. */
+export function snapToLinkGrid(at: LngLat): LngLat {
+  return [Math.round(at[0] * LINK_GRID_PER_DEGREE) / LINK_GRID_PER_DEGREE, Math.round(at[1] * LINK_GRID_PER_DEGREE) / LINK_GRID_PER_DEGREE];
+}
+
 export function newCornerId(): string {
   return crypto.randomUUID().slice(0, 8);
 }
 
 export function cornersFrom(points: readonly LngLat[]): Corner[] {
-  return points.map((at) => ({ id: newCornerId(), at: [at[0], at[1]] }));
+  return points.map((at) => ({ id: newCornerId(), at: snapToLinkGrid(at) }));
 }
 
 export function moveCorner(corners: readonly Corner[], id: string, at: LngLat): Corner[] {
-  return corners.map((c) => (c.id === id ? { id, at } : c));
+  const snapped = snapToLinkGrid(at);
+  return corners.map((c) => (c.id === id ? { id, at: snapped } : c));
 }
 
 /** Splits the edge starting at corner `afterId`; both halves keep its settings. */
@@ -28,7 +41,7 @@ export function insertCorner(parts: PlotParts, afterId: string, at: LngLat): { p
   const i = parts.plot.findIndex((c) => c.id === afterId);
   if (i < 0) return { parts, id: afterId };
   const id = newCornerId();
-  const plot = [...parts.plot.slice(0, i + 1), { id, at }, ...parts.plot.slice(i + 1)];
+  const plot = [...parts.plot.slice(0, i + 1), { id, at: snapToLinkGrid(at) }, ...parts.plot.slice(i + 1)];
   const source = parts.edges[afterId];
   const edges = source ? { ...parts.edges, [id]: { ...source } } : parts.edges;
   return { parts: { plot, edges }, id };

@@ -133,6 +133,23 @@ function endWords(end: NonNullable<Stop['end']>, floors: number): string {
   return `a taller low-rise building would need wider setbacks and hold less, so it stops at ${n}`;
 }
 
+/** The same ending in a few words, for a card. */
+function endShort(end: NonNullable<Stop['end']>, floors: number): string {
+  const n = `${floors} floor${floors === 1 ? '' : 's'}`;
+  if (end.end === 'slope') return `Height slope stops it at ${n}`;
+  if (end.end === 'lowriseCeiling') return `Stops below the ${HR.heightThreshold} m low-rise height`;
+  return `Wider setbacks would hold less`;
+}
+
+/** The cap a design reaches, in a few words, naming the limit that sets it. */
+function capShort(cap: Cap): string {
+  const a = fmtArea(cap.disp);
+  if (cap.kind === 'area30k') return `Reaches the ${a} road-frontage limit`;
+  if (cap.kind === 'officeUse') return `Reaches the ${a} office limit`;
+  if (cap.kind === 'lowriseCeiling') return `Reaches the ${a} low-rise limit`;
+  return `Reaches the ${a} floor area cap`;
+}
+
 const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The shown limit of a design built by the engine: what stopped it, in a finished sentence with the numbers. */
@@ -144,11 +161,12 @@ function limitOf(env: Env, s: Stop, cap: Cap, gfa: number, floors: number, groun
       kind: 'openSpace',
       ruleId: open.ruleId,
       sentence: `This design keeps ${fmtArea(open.provided)} open by choice, more than the ${fmtArea(open.required)} required; ${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} is left unbuilt.`,
+      short: 'Keeps extra open space by choice',
       unusedArea,
     };
   }
   if (s.capped) {
-    if (s.shortOfCap > 0) return { kind: 'minPlate', ruleId: cap.ruleId, sentence: `The floor area cap is reached; the last ${fmtArea(s.shortOfCap)} is too small for another floor.`, unusedArea };
+    if (s.shortOfCap > 0) return { kind: 'minPlate', ruleId: cap.ruleId, sentence: `The floor area cap is reached; the last ${fmtArea(s.shortOfCap)} is too small for another floor.`, short: capShort(cap), unusedArea };
     const sentence =
       cap.kind === 'area30k'
         ? `The ${fmtArea(cap.disp)} limit is reached: above it the plot needs ${fmt2(FRONT.minFrontage)} m of frontage on a road at least ${fmt2(FRONT.largeRoadWidth)} m wide.`
@@ -157,7 +175,7 @@ function limitOf(env: Env, s: Stop, cap: Cap, gfa: number, floors: number, groun
           : cap.kind === 'lowriseCeiling'
             ? `The low-rise limit of ${fmtArea(cap.disp)} is reached: from ${fmtArea(cap.disp + 1)} the building is extra-large and follows the tower rules.`
             : `The floor area cap of ${fmtArea(cap.disp)} is reached at ${floors} floor${floors === 1 ? '' : 's'}.`;
-    return { kind: cap.kind, ruleId: cap.ruleId, sentence, unusedArea };
+    return { kind: cap.kind, ruleId: cap.ruleId, sentence, short: capShort(cap), unusedArea };
   }
   if (s.trim) {
     const what =
@@ -166,12 +184,13 @@ function limitOf(env: Env, s: Stop, cap: Cap, gfa: number, floors: number, groun
         : s.trim === 'planted'
           ? `Planted ground (${fmtPct(env.zone.plantedShare)} of the required open space, ${fmtArea(plantedReq)})`
           : `The road-facing line rule (longer than 1/${FACADE.perimeterDivisor} of the plate's perimeter, within ${FACADE.maxDistance} m of the road)`;
+    const short = s.trim === 'openSpace' ? 'Open space trims the ground plate' : s.trim === 'planted' ? 'Planted ground trims the ground plate' : 'Road-facing line trims the ground plate';
     const ruleId = s.trim === 'openSpace' ? open.ruleId : s.trim === 'planted' ? 'Z-GREEN' : 'B-FACADE';
     const tail = s.end ? ` and ${endWords(s.end, floors)}` : '';
-    return { kind: s.trim, ruleId, sentence: `${what} trims the ground plate to ${fmtArea(ground)}${tail}; ${lost}.`, unusedArea };
+    return { kind: s.trim, ruleId, sentence: `${what} trims the ground plate to ${fmtArea(ground)}${tail}; ${lost}.`, short, unusedArea };
   }
-  if (s.end) return { kind: s.end.end, ruleId: s.end.rule, sentence: `${capitalise(endWords(s.end, floors))}; ${lost}.`, unusedArea };
-  return { kind: 'slope', ruleId: 'B-HEIGHT', sentence: `The height slope stops the building at ${floors} floors; ${lost}.`, unusedArea };
+  if (s.end) return { kind: s.end.end, ruleId: s.end.rule, sentence: `${capitalise(endWords(s.end, floors))}; ${lost}.`, short: endShort(s.end, floors), unusedArea };
+  return { kind: 'slope', ruleId: 'B-HEIGHT', sentence: `The height slope stops the building at ${floors} floors; ${lost}.`, short: endShort({ end: 'slope', rule: 'B-HEIGHT' }, floors), unusedArea };
 }
 const row = (ruleId: string, label: string, required: string, provided: string, pass: boolean | null, note = ''): CheckRow => ({ ruleId, label, required, provided, pass, note });
 

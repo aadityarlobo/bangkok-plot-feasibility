@@ -5,7 +5,7 @@
 import { RULES } from '../../rules';
 import type { RuleEntry, RuleFamily, Verification } from '../../rules';
 import { fmt1, fmt2, fmtInt } from '../../engine/round';
-import type { CheckRow, Design, DesignId, EngineResult, LimitKind, Note, Problem, ProblemCode, RuleRow, TrackId, TrackResult } from '../../engine';
+import type { CheckRow, Design, DesignId, EngineResult, Note, Problem, ProblemCode, RuleRow, TrackId, TrackResult } from '../../engine';
 
 export const TRACK_LABEL: Record<TrackId, string> = { tower: 'Tower', lowrise: 'Low-rise' };
 
@@ -206,19 +206,6 @@ export function capLeft(track: TrackResult, design: Design): number {
 
 // ---------------------------------------------------------------- what limits the design
 
-const LIMIT_SHORT: Record<LimitKind, string> = {
-  cap: 'Reaches the floor area cap.',
-  slope: 'Stops at the height slope.',
-  minPlate: 'Stops where a floor would be too small.',
-  openSpace: 'Held back by open space.',
-  planted: 'Held back by planted ground.',
-  facade: 'Held back by the road-facing wall rule.',
-  lowriseCeiling: 'Stops at the low-rise height.',
-  area30k: 'Stops at the size this road allows.',
-  officeUse: 'Stops at the office size this site allows.',
-  setbacks: 'Held back by the setbacks.',
-};
-
 /** The engine's limit, when it has the new shape (the engine may still send the old one). */
 function limitOf(design: Design): Design['limit'] {
   const l = design.limit as unknown;
@@ -226,7 +213,7 @@ function limitOf(design: Design): Design['limit'] {
 }
 
 /** One sentence on what limits the design on this plot. */
-export function limitSentence(design: Design, track: TrackResult | null): string {
+export function limitSentence(design: Design, _track: TrackResult | null): string {
   if (!design.available) return clean(design.reasons[0] ?? 'This design does not fit.');
   if (design.pushed) {
     const failed = design.checklist.filter((c) => c.pass === false);
@@ -235,17 +222,20 @@ export function limitSentence(design: Design, track: TrackResult | null): string
   }
   const limit = limitOf(design);
   if (limit) return clean(limit.sentence);
-  if (track && design.floorArea >= track.cap) return `Limited by the floor area cap: ${area(design.floorArea)} of the ${area(track.cap)} allowed.`;
   return clean(design.notes[0] ?? `${passCount(design.checklist).text}.`);
 }
 
-/** One short line on what makes the design different, for its card. */
+/** One short line for the design's card: the engine's own short form of what limits it, never a screen-made one. */
 export function designLine(design: Design): string {
   if (!design.available) return clean(design.reasons[0] ?? 'Does not fit.');
   const limit = limitOf(design);
-  if (design.id === 'D' && design.notes.length) return clean(design.notes[0]);
-  if (limit) return LIMIT_SHORT[limit.kind];
+  if (limit) return limit.short;
   return clean(design.notes[0] ?? '');
+}
+
+/** Whether the summary marks a rule as limiting the design: only the rule the engine's limit names. */
+export function limitsDesign(rule: RuleRow, design: Design | null): boolean {
+  return !!design && design.available && !design.pushed && design.limit?.ruleId === rule.ruleId;
 }
 
 /** Engine notes about a design worth reading, without the rounding remainder note. */

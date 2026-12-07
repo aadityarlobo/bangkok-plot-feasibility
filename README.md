@@ -6,7 +6,25 @@ Draw a plot on a map of Sukhumvit Soi 23 to 53 (Bangkok zone ย.10-4), confirm 
 
 It is a feasibility study, not a permit check.
 
-Status: in progress. The research, the spec and the data script are here; the app follows.
+## Run it
+
+```
+cd app
+npm install
+npm run data     # copies the site data into the app
+npm run dev
+```
+
+`npm test` runs the 313 tests. `npm run perf` runs the timing targets on their own; they only mean something on a quiet machine.
+
+## How it was built
+
+1. Research first: the rules, with the Thai wording and clause numbers, and the data sources, each tested.
+2. A spec with every rule, clash and edge case, reviewed by an independent reader before any code. It found 21 problems; all were fixed on paper.
+3. The engine and the screen, built against the spec. Every legal number lives in one rule table.
+4. An independent break test and an independent design review of the real screens, then one batch of fixes and one confirming check.
+
+`DECISIONS.md` lists each judgment call and each mistake that the reviews caught.
 
 ## What is here
 
@@ -18,6 +36,10 @@ Status: in progress. The research, the spec and the data script are here; the ap
 | `research/site-data.md` | Data sources tested for buildings, roads, zoning and stations |
 | `research/spec-review.md` | The independent review of the spec (21 findings, all accepted) |
 | `research/risk-checks.md` | Follow-up checks on open legal and data questions |
+| `research/break-test.md` | The independent attempt to break the engine and the app |
+| `research/design-review.md` | The independent review of the real screens |
+| `research/confirm-review.md` | The confirming check after the fixes |
+| `app/` | The tool: rule table, engine, map and panels |
 | `research/data-rights-audit.md` | What the law and the publishers say about reusing the data |
 | `research/open-building-data.md` | Open building datasets, measured against the city survey |
 | `data/baked/` | The site data the app ships, with its own README |

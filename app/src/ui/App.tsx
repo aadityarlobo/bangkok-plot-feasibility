@@ -23,6 +23,7 @@ import { Summary } from './SummaryDoc';
 import { useEngine } from './useEngine';
 import { useResultsScene } from './useResultsScene';
 import { useLayout, type Layout } from './useLayout';
+import { useRowAlignedEnd } from './useRowAlignedEnd';
 import { useShortcuts } from './useShortcuts';
 import { useSiteLoader } from './useSiteLoader';
 import { useTheme } from './useTheme';
@@ -41,6 +42,8 @@ function paddingFor(layout: Layout, sheet: SheetSize, rightPanel: boolean): Padd
 export function App() {
   const theme = useTheme();
   const layout = useLayout();
+  const inputsBox = useRowAlignedEnd();
+  const resultsBox = useRowAlignedEnd();
   const load = useSiteLoader();
   const [controller, setController] = useState<MapController | null>(null);
   const [sheet, setSheet] = useState<SheetSize>('peek');
@@ -81,7 +84,7 @@ export function App() {
           <PanelHeader theme={theme} />
           <LinkNote />
           {layout === 'wide' ? null : <Headline />}
-          <div className="panel-scroll" id="inputs" tabIndex={-1}>
+          <div className="panel-scroll" id="inputs" tabIndex={-1} ref={inputsBox}>
             {layout === 'wide' ? <InputsPanel ready={ready} /> : <PanelTabs inputs={<InputsPanel ready={ready} />} results={<ResultsPanel bundle={bundle} />} hasResults={closed} />}
           </div>
         </aside>
@@ -89,7 +92,7 @@ export function App() {
       {layout === 'wide' && closed ? (
         <aside className="panel panel-right glass" aria-label="Rules and designs">
           <Headline />
-          <div className="panel-scroll" id="results" tabIndex={-1}>
+          <div className="panel-scroll" id="results" tabIndex={-1} ref={resultsBox}>
             <ResultsPanel bundle={bundle} />
           </div>
         </aside>
