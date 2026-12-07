@@ -41,6 +41,7 @@
 
 import type { BuildingFeature, LngLat, RoadFeature, SiteData } from '../types';
 import { bboxCentre, makeProjection, pointInRing, type Projection, type XY } from '../data/geo';
+import { shownRoadName } from '../data/placeNames';
 import { buildGrid, makeFrame, visit, type Grid } from './grid';
 import { openRingIndices, simplifyRing } from './simplify';
 
@@ -404,7 +405,7 @@ function roadNameNear(ix: Index, px: number, py: number): string | null {
       bestK = k;
     }
   });
-  return bestK < 0 ? null : ix.roads[ix.centreOwner[bestK]].name;
+  return bestK < 0 ? null : shownRoadName(ix.roads[ix.centreOwner[bestK]].name);
 }
 
 function withName(base: string, name: string | null): string {
@@ -416,7 +417,7 @@ function edgeLabel(ix: Index, seg: number, x: number, y: number): string {
   if (k === SEG_ROAD) return withName('Road edge', roadNameNear(ix, x, y));
   if (k === SEG_LINE) {
     const road = ix.roads[ix.segOwner[seg]];
-    return `${withName('Legal road line', road.name)} (${road.width} m reserve)`;
+    return `${withName('Legal road line', shownRoadName(road.name))} (${road.width} m reserve)`;
   }
   return 'Building edge';
 }
@@ -670,6 +671,12 @@ function guidePoint(lines: readonly GuideLine[], px: number, py: number, T: numb
  * the smallest one wins. Null when the point is on no building or in a courtyard (hole).
  */
 export function outlineOfBuildingAt(index: SnapIndex, at: LngLat): LngLat[] | null {
+  const b = buildingIndexAt(index, at);
+  return b < 0 ? null : outlineOfBuilding(index, b);
+}
+
+/** Which building `at` falls on (position in the site's building list; the smallest when they overlap), or -1. */
+export function buildingIndexAt(index: SnapIndex, at: LngLat): number {
   const ix = index as Index;
   const [px, py] = ix.proj.toXY(at);
   const p: XY = [px, py];
@@ -680,12 +687,289 @@ export function outlineOfBuildingAt(index: SnapIndex, at: LngLat): LngLat[] | nu
     if (ix.bHoles[b].some((h) => h.length >= 3 && pointInRing(p, h))) return;
     if (best < 0 || ix.bArea[b] < ix.bArea[best] - TIE || (Math.abs(ix.bArea[b] - ix.bArea[best]) <= TIE && b < best)) best = b;
   });
-  if (best < 0) return null;
-  const outer = ix.bOuter[best];
+  return best;
+}
+
+/** The simplified survey outline of building `b` (see outlineOfBuildingAt). */
+export function outlineOfBuilding(index: SnapIndex, b: number): LngLat[] {
+  const ix = index as Index;
+  const outer = ix.bOuter[b];
   const keep = simplifyRing(outer, SIMPLIFY_M, SIMPLIFY_TURN_DEG);
   const kept = keep.length >= 3 ? keep : outer.map((_, i) => i);
   // Map back to the survey's own lon/lat values (the open ring in metres was built from the same vertices in order).
-  const ll = ix.buildings[best].rings[0];
+  const ll = ix.buildings[b].rings[0];
   const llOpen = openRingIndices(ll.map(ix.proj.toXY)).map((i) => ll[i]);
   return kept.map((i) => [llOpen[i][0], llOpen[i][1]] as LngLat);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Start from the road
+//
+// RULES, as implemented (R = reachM)
+//   R1  The start of a frontage snaps only to roads: the legal road line (E2 above) of a road with a legal width,
+//       or the surveyed road surface edge (E1) where the nearest road centreline (within 30 m) has no legal width.
+//       A surface edge whose nearest road has a legal width is skipped: that road's legal line is the plot line.
+//       A surface edge with no road centreline within 30 m is skipped (no road to face).
+//   R2  The nearest candidate within R wins; exact ties go to the legal line, then to the earlier item.
+//   R3  While the frontage is pulled, its end follows the same road, the same kind of line and the same side as
+//       the start, wherever the pointer goes: the nearest point on those lines within TRACK_REACH_M of the start.
+//       "Same side": measured against the road's centreline, walked outwards from the start along its connected
+//       segments so that each segment's direction agrees with the start's (line pieces drawn the other way round
+//       are turned); a candidate is on the start's side when its middle lies on that side of its nearest such
+//       centreline segment. Candidates nearest to a centreline piece not connected to the start's are left out.
+//   R4  The frontage is the straight line between the two snapped points. Where the road line between them
+//       strays more than BEND_M from that straight line, the result says the road bends.
+
+/** How far along a road a frontage end may be followed from its start, m. */
+export const TRACK_REACH_M = 300;
+/** A road line straying more than this from the straight frontage counts as a bend, m. */
+export const BEND_M = 0.5;
+const ROAD_OWNER_REACH_M = 30;
+
+export interface RoadStart {
+  at: LngLat;
+  kind: 'road-line' | 'road-edge';
+  /** The road faced, as in the site's road list. */
+  road: RoadFeature;
+  /** Metres from the raw point. */
+  distance: number;
+  label: string;
+}
+
+/** Index of the road whose centreline is nearest a point, within `reach` metres; -1 when none. */
+function nearestRoadIndex(ix: Index, px: number, py: number, reach: number): number {
+  let best = reach;
+  let bestK = -1;
+  visit(ix.centreGrid, px - reach, py - reach, px + reach, py + reach, (k) => {
+    const d = nearestOnSeg(ix.centre, k, px, py).d;
+    if (d < best - TIE || (Math.abs(d - best) <= TIE && bestK >= 0 && k < bestK)) {
+      best = d;
+      bestK = k;
+    }
+  });
+  return bestK < 0 ? -1 : ix.centreOwner[bestK];
+}
+
+/** True when a legal-line hit falls inside its own road's reserve (the inside of a bend). */
+function insideReserve(ix: Index, seg: number, x: number, y: number): boolean {
+  const half = legalHalfWidth(ix.roads[ix.segOwner[seg]]) ?? 0;
+  return centreDistance(ix, ix.segOwner[seg], x, y, half + 1) < half - 0.01;
+}
+
+/** The road a road-surface segment point belongs to, when it is a road with no legal width; else -1. */
+function surfaceRoad(ix: Index, x: number, y: number): number {
+  const r = nearestRoadIndex(ix, x, y, ROAD_OWNER_REACH_M);
+  return r >= 0 && legalHalfWidth(ix.roads[r]) === null ? r : -1;
+}
+
+function roadStartLabel(ix: Index, kind: RoadStart['kind'], r: number): string {
+  const road = ix.roads[r];
+  const name = shownRoadName(road.name);
+  return kind === 'road-line' ? `${withName('Legal road line', name)} (${road.width} m reserve)` : withName('Road edge', name);
+}
+
+/** Where a frontage may start near `raw` (rules R1 and R2), or null when no road is within reach. */
+export function snapToRoad(index: SnapIndex, raw: LngLat, reachM: number): RoadStart | null {
+  if (!(reachM > 0) || !Number.isFinite(raw[0]) || !Number.isFinite(raw[1])) return null;
+  const ix = index as Index;
+  const T = reachM * TOL_FACTOR;
+  const [px, py] = ix.proj.toXY(raw);
+  let best: { x: number; y: number; d: number; rank: number; seg: number; road: number; kind: RoadStart['kind'] } | null = null;
+  visit(ix.segGrid, px - T, py - T, px + T, py + T, (k) => {
+    const kind = ix.segKind[k];
+    if (kind === SEG_BUILDING) return;
+    const h = nearestOnSeg(ix.segs, k, px, py);
+    if (h.d > T) return;
+    const rank = kind === SEG_LINE ? 0 : 1;
+    if (best && (h.d > best.d + TIE || (Math.abs(h.d - best.d) <= TIE && (rank > best.rank || (rank === best.rank && k >= best.seg))))) return;
+    let road: number;
+    if (kind === SEG_LINE) {
+      if (insideReserve(ix, k, h.x, h.y)) return;
+      road = ix.segOwner[k];
+    } else {
+      road = surfaceRoad(ix, h.x, h.y);
+      if (road < 0) return;
+    }
+    best = { x: h.x, y: h.y, d: h.d, rank, seg: k, road, kind: kind === SEG_LINE ? 'road-line' : 'road-edge' };
+  });
+  const b = best as { x: number; y: number; d: number; road: number; kind: RoadStart['kind'] } | null;
+  if (!b) return null;
+  return { at: ix.proj.toLngLat([b.x, b.y]), kind: b.kind, road: ix.roads[b.road], distance: b.d, label: roadStartLabel(ix, b.kind, b.road) };
+}
+
+declare const trackBrand: unique symbol;
+/** The road line a frontage follows, made once when the frontage starts. Treat as opaque. */
+export interface RoadTrack {
+  readonly [trackBrand]: true;
+  readonly start: RoadStart;
+  /** A point 1 m from the start, straight away from the road's centreline: the side the plot lies on. */
+  readonly inward: LngLat;
+}
+
+interface Track extends RoadTrack {
+  ix: Index;
+  sx: number;
+  sy: number;
+  /** Candidate segments [ax, ay, bx, by] in the index's metres. */
+  segs: Float64Array;
+  /** Index segment ids, for the reserve check on legal lines. */
+  ids: Int32Array;
+}
+
+/**
+ * The road's centreline segments near a point, each with a direction sign that agrees with the start segment's
+ * along the connected line (rule R3's "same side"). Segments not connected to the start segment are left out.
+ */
+function orientedCentre(ix: Index, r: number, sx: number, sy: number, reach: number): Map<number, number> {
+  const segs: number[] = [];
+  const seen = new Set<number>();
+  visit(ix.centreGrid, sx - reach, sy - reach, sx + reach, sy + reach, (k) => {
+    if (seen.has(k) || ix.centreOwner[k] !== r) return;
+    seen.add(k);
+    segs.push(k);
+  });
+  const c = ix.centre;
+  const key = (x: number, y: number) => `${Math.round(x * 20)},${Math.round(y * 20)}`;
+  const at = new Map<string, number[]>();
+  for (const k of segs) {
+    for (const end of [0, 1]) {
+      const kk = key(c[k * 4 + end * 2], c[k * 4 + end * 2 + 1]);
+      const list = at.get(kk);
+      if (list) list.push(k * 2 + end);
+      else at.set(kk, [k * 2 + end]);
+    }
+  }
+  let k0 = -1;
+  let d0 = Infinity;
+  for (const k of segs) {
+    const d = nearestOnSeg(c, k, sx, sy).d;
+    if (d < d0) {
+      d0 = d;
+      k0 = k;
+    }
+  }
+  const orient = new Map<number, number>();
+  if (k0 < 0) return orient;
+  orient.set(k0, 1);
+  const queue = [k0];
+  while (queue.length) {
+    const k = queue.pop() as number;
+    const o = orient.get(k) as number;
+    for (const end of [0, 1]) {
+      for (const other of at.get(key(c[k * 4 + end * 2], c[k * 4 + end * 2 + 1])) ?? []) {
+        const j = other >> 1;
+        if (orient.has(j)) continue;
+        // Joined end to start (or start to end): same direction; end to end or start to start: turned.
+        orient.set(j, (other & 1) !== end ? o : -o);
+        queue.push(j);
+      }
+    }
+  }
+  return orient;
+}
+
+/** Which side of the oriented centreline a point lies on: 1, -1, or 0 when no connected segment is near. */
+function sideOf(ix: Index, orient: Map<number, number>, x: number, y: number): number {
+  const c = ix.centre;
+  let best = -1;
+  let bd = Infinity;
+  for (const k of orient.keys()) {
+    const d = nearestOnSeg(c, k, x, y).d;
+    if (d < bd) {
+      bd = d;
+      best = k;
+    }
+  }
+  if (best < 0) return 0;
+  const ax = c[best * 4];
+  const ay = c[best * 4 + 1];
+  const cr = (c[best * 4 + 2] - ax) * (y - ay) - (c[best * 4 + 3] - ay) * (x - ax);
+  return Math.sign(cr) * (orient.get(best) as number);
+}
+
+/** Makes the road line a frontage from `start` follows (rule R3). */
+export function roadTrack(index: SnapIndex, start: RoadStart): RoadTrack {
+  const ix = index as Index;
+  const r = ix.roads.indexOf(start.road);
+  const [sx, sy] = ix.proj.toXY(start.at);
+  const want = start.kind === 'road-line' ? SEG_LINE : SEG_ROAD;
+  const segs: number[] = [];
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  const R = TRACK_REACH_M;
+  const orient = orientedCentre(ix, r, sx, sy, R + ROAD_OWNER_REACH_M + ix.maxHalfWidth);
+  const startSide = sideOf(ix, orient, sx, sy);
+  visit(ix.segGrid, sx - R, sy - R, sx + R, sy + R, (k) => {
+    if (seen.has(k)) return;
+    seen.add(k);
+    if (ix.segKind[k] !== want) return;
+    const ax = ix.segs[k * 4];
+    const ay = ix.segs[k * 4 + 1];
+    const bx = ix.segs[k * 4 + 2];
+    const by = ix.segs[k * 4 + 3];
+    if (nearestOnSeg(ix.segs, k, sx, sy).d > R) return;
+    const mx = (ax + bx) / 2;
+    const my = (ay + by) / 2;
+    if (want === SEG_LINE ? ix.segOwner[k] !== r : surfaceRoad(ix, mx, my) !== r) return;
+    // The start's own segment is always on its own side.
+    if (nearestOnSeg(ix.segs, k, sx, sy).d > 1e-6 && sideOf(ix, orient, mx, my) !== startSide) return;
+    segs.push(ax, ay, bx, by);
+    ids.push(k);
+  });
+  // Inward: away from the nearest point of the road's centreline.
+  let cx = sx;
+  let cy = sy;
+  let cd = Infinity;
+  const reach = ROAD_OWNER_REACH_M + ix.maxHalfWidth;
+  visit(ix.centreGrid, sx - reach, sy - reach, sx + reach, sy + reach, (k) => {
+    if (ix.centreOwner[k] !== r) return;
+    const h = nearestOnSeg(ix.centre, k, sx, sy);
+    if (h.d < cd) {
+      cd = h.d;
+      cx = h.x;
+      cy = h.y;
+    }
+  });
+  const len = Math.hypot(sx - cx, sy - cy);
+  const inward = len > 1e-6 ? ix.proj.toLngLat([sx + (sx - cx) / len, sy + (sy - cy) / len]) : start.at;
+  const track: Omit<Track, typeof trackBrand> = { start, inward, ix, sx, sy, segs: Float64Array.from(segs), ids: Int32Array.from(ids) };
+  return track as Track;
+}
+
+export interface FrontageEnd {
+  at: LngLat;
+  /** The road line strays more than BEND_M from the straight frontage between the start and this point. */
+  bend: boolean;
+}
+
+/** Where the frontage ends for a pointer at `raw`: the nearest point on the track (rule R3), and whether the road bends on the way (R4). */
+export function followRoad(track: RoadTrack, raw: LngLat): FrontageEnd {
+  const t = track as Track;
+  const { ix, segs } = t;
+  const [px, py] = ix.proj.toXY(raw);
+  let best: { x: number; y: number; d: number } | null = null;
+  for (let i = 0; i < segs.length / 4; i++) {
+    const h = nearestOnSeg(segs, i, px, py);
+    if (best && h.d >= best.d) continue;
+    if (t.start.kind === 'road-line' && insideReserve(ix, t.ids[i], h.x, h.y)) continue;
+    best = h;
+  }
+  if (!best) return { at: t.start.at, bend: false };
+  // R4: how far the road line strays from the straight frontage between the two points.
+  const ux = best.x - t.sx;
+  const uy = best.y - t.sy;
+  const L = Math.hypot(ux, uy);
+  let bend = false;
+  if (L > 1) {
+    const vx = ux / L;
+    const vy = uy / L;
+    for (let i = 0; i < segs.length && !bend; i += 2) {
+      const qx = segs[i] - t.sx;
+      const qy = segs[i + 1] - t.sy;
+      const along = qx * vx + qy * vy;
+      if (along <= 0.5 || along >= L - 0.5) continue;
+      if (Math.abs(qx * vy - qy * vx) > BEND_M) bend = true;
+    }
+  }
+  return { at: ix.proj.toLngLat([best.x, best.y]), bend };
 }

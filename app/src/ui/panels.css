@@ -391,3 +391,43 @@
 }
 
 
+
+/* The ways to make a plot: "From the road" first and full width, the others share a row. */
+.actions.is-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+}
+
+.actions.is-ways > .is-way {
+  grid-column: 1 / -1;
+}
+
+.road-fields,
+.deed {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.unit-boxes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.unit-box {
+  display: grid;
+  gap: var(--space-0);
+}
+
+.stepper.is-plain {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stepper.is-plain .stepper-input input {
+  width: 100%;
+  text-align: center;
+}
+
+.notes.is-plot {
+  padding: 0;
+}
