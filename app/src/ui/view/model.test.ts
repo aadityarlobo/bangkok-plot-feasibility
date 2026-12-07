@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckRow, Design, Limit, Problem, RuleRow, TrackResult } from '../../engine';
-import { keepUnits, shortTop, bonusCondition, capLeft, cardGroups, checklistView, compareRows, designLine, firstProblem, fixArticles, floorTable, groupRules, headlineView, isVerified, limitSentence, passCount, plainText, rulesForTrack, trackRefusal } from './model';
+import { keepUnits, shortTop, bonusCondition, capLeft, cardGroups, checklistView, compareRows, compareSentence, designLine, firstProblem, fixArticles, floorTable, groupRules, headlineView, isVerified, limitSentence, passCount, plainText, rulesForTrack, trackRefusal } from './model';
 
 const sp = (t: string | null): string | null => (t === null ? null : t.replace(/ /g, ' '));
 
@@ -156,10 +156,27 @@ describe('headline, cards and tables', () => {
 
   it('compare rows show both designs', () => {
     const rows = compareRows(design(), design({ id: 'C', track: 'lowrise', units: null }));
-    expect(rows.find((r) => r.label === 'Track')).toEqual({ label: 'Track', a: 'Tower', b: 'Low-rise' });
-    expect(rows.find((r) => r.label === 'Units')?.b).toBe('-');
-    expect(rows.find((r) => r.label === 'Floor area, sq m')).toEqual({ label: 'Floor area, sq m', a: '1,599', b: '1,599' });
-    expect(rows.find((r) => r.label === 'Checks')?.a).toBe('2/2');
+    expect(rows.find((r) => r.label === 'Track')).toEqual({ label: 'Track', a: 'Tower', b: 'Low-rise', diff: 'Different', better: null });
+    expect(rows.find((r) => r.label === 'Units')).toMatchObject({ b: '-', diff: 'Not comparable', better: null });
+    expect(rows.find((r) => r.label === 'Floor area, sq m')).toEqual({ label: 'Floor area, sq m', a: '1,599', b: '1,599', diff: 'Same', better: null });
+    expect(rows.find((r) => r.label === 'Checks')).toMatchObject({ a: '2/2', diff: 'Both pass', better: null });
+  });
+
+  it('compare rows carry a signed difference with its unit, and mark only plainly better figures', () => {
+    const a = design({ floorArea: 14997, floorsCount: 21, height: { roofDeck: 67.2, withRoof: 68.4 }, saleableArea: 8187, plantedProvided: 300, far: 7.9 });
+    const c = design({ id: 'C', floorArea: 9296, floorsCount: 7, height: { roofDeck: 22.4, withRoof: 23.6 }, saleableArea: 5082, plantedProvided: 570, far: 4.89, checklist: [check(true), check(false)] });
+    const rows = compareRows(a, c);
+    const by = (l: string) => rows.find((r) => r.label === l);
+    expect(by('Floor area, sq m')).toMatchObject({ diff: '+5,701 sq m', better: 'a' });
+    expect(by('Floors')).toMatchObject({ diff: '+14', better: null });
+    expect(by('Height, m')).toMatchObject({ diff: '+44.8 m', better: null });
+    expect(by('Planted ground, sq m')).toMatchObject({ diff: '−270 sq m', better: null });
+    expect(by('Sellable, sq m')).toMatchObject({ diff: '+3,105 sq m', better: 'a' });
+    expect(by('Floor area ratio')).toMatchObject({ diff: '+3.01', better: 'a' });
+    expect(by('Checks')).toMatchObject({ diff: 'A fails fewer', better: 'a' });
+    expect(sp(compareSentence(a, c))).toBe('A gives 5,701 sq m more floor area than C, with 14 more floors and 270 sq m less planted ground.');
+    expect(sp(compareSentence(c, a))).toBe('C gives 5,701 sq m less floor area than A, with 14 fewer floors and 270 sq m more planted ground.');
+    expect(sp(compareSentence(design(), design({ id: 'B', floorsCount: 1 })))).toBe('A and B give the same floor area, with 1 more floor and the same planted ground.');
   });
 });
 
@@ -206,8 +223,19 @@ describe('bonusCondition', () => {
 describe('panel order and copy', () => {
   it('drops informative checklist rows that repeat a rule, keeps the others', () => {
     const rules = [{ ruleId: 'Z-L2' }] as RuleRow[];
-    const rows: CheckRow[] = [check(true), { ...check(null), ruleId: 'Z-L2' }, { ...check(null, 'Road continues'), ruleId: 'B-CONT' }];
-    expect(checklistView(rows, rules).map((r) => r.label)).toEqual(['Row', 'Road continues']);
+    const rows: CheckRow[] = [check(true), { ...check(null), ruleId: 'Z-L2' }, { ...check(null, 'Other note'), ruleId: 'B-OTHER' }];
+    expect(checklistView(rows, rules).map((r) => r.label)).toEqual(['Row', 'Other note']);
+  });
+
+  it('keeps a row the tool assumed without checking, even when its rule is listed, marked assumed and not counted', () => {
+    const rules = [{ ruleId: 'B-CONT' }] as RuleRow[];
+    const assumed: CheckRow = { ...check(null, 'Road continues at that width to another public road'), ruleId: 'B-CONT', provided: 'Assumed, not verified' };
+    const view = checklistView([check(true), assumed], rules);
+    expect(view.map((r) => [r.label, r.assumed])).toEqual([
+      ['Row', false],
+      ['Road continues at that width to another public road', true],
+    ]);
+    expect(passCount([check(true), assumed]).text).toBe('1 of 1 checks pass');
   });
 
   it('keeps the rules of one track and collapses the other', () => {

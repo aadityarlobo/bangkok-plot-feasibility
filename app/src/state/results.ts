@@ -35,10 +35,14 @@ export interface ResultsState {
   compare: DesignId | null;
   mapShow: MapShow;
   dialog: Dialog;
+  /** A new plot arrived: the first current result for it starts on the default design, not the old pick. */
+  fresh: boolean;
 
   /** `settled`: the result is for the outline as it is now, after any drag was released. */
   applyResult(result: EngineResult, inputs: CaseInputs, current: boolean, settled?: boolean): void;
   applyProblems(problems: Problem[]): void;
+  /** A new plot: forget the picked design, compare and push when its first result comes. */
+  startFresh(): void;
   markStale(): void;
   clear(): void;
   selectDesign(id: DesignId): void;
@@ -52,9 +56,14 @@ export interface ResultsState {
   openDialog(d: Dialog): void;
 }
 
-/** The design to show by default: the first one that passes everything, else the first available. */
+/** The design with the most floor area, the first one on a tie. */
+function largest(designs: readonly Design[]): Design | null {
+  return designs.reduce<Design | null>((best, d) => (best === null || d.floorArea > best.floorArea ? d : best), null);
+}
+
+/** The design to show by default: the most floor area of those that pass everything, else of those offered. */
 export function defaultDesign(result: EngineResult): Design | null {
-  return result.designs.find((d) => d.available && d.valid) ?? result.designs.find((d) => d.available) ?? null;
+  return largest(result.designs.filter((d) => d.available && d.valid)) ?? largest(result.designs.filter((d) => d.available));
 }
 
 export const useResultsStore = create<ResultsState>()((set, get) => ({
@@ -73,9 +82,13 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
   compare: null,
   mapShow: 'both',
   dialog: null,
+  fresh: false,
 
   applyResult: (result, inputs, current, settled = current) => {
-    set(withResult(get(), result));
+    const s = get();
+    // The first current result for a new plot starts on the default design, with compare and push off.
+    if (s.fresh && current) set({ ...withResult({ ...s, selected: null, compare: null }, result), fresh: false, push: null, pushed: null, pushFailed: false, pushNote: null });
+    else set(withResult(s, result));
     set({ resultFor: inputs, problems: [], stale: !current, ...(settled ? { committed: result } : {}) });
   },
 
@@ -84,6 +97,7 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
     const s = get();
     set({ problems, stale: true, ...(s.committed && s.result !== s.committed ? withResult(s, s.committed) : {}) });
   },
+  startFresh: () => set({ fresh: true }),
   markStale: () => {
     if (!get().stale) set({ stale: true });
   },

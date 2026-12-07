@@ -77,12 +77,12 @@
 
 .icon-row {
   display: flex;
-  gap: 2px;
+  gap: var(--space-0);
 }
 
 .field {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -91,7 +91,7 @@
 
 .field > legend {
   padding: 0;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1);
 }
 
 .field-label {
@@ -108,7 +108,7 @@
 .field-error {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-1);
   font-size: 12px;
   font-weight: 650;
   color: var(--fail-text);
@@ -122,8 +122,8 @@
 
 .segmented {
   display: grid;
-  gap: 4px;
-  padding: 3px;
+  gap: var(--space-0);
+  padding: var(--space-0);
   border-radius: var(--radius-control);
   background: var(--control-bg);
 }
@@ -134,8 +134,8 @@
   place-items: center;
   min-width: 0;
   min-height: var(--target);
-  padding: 0 6px;
-  border-radius: 9px;
+  padding: 0 var(--space-1);
+  border-radius: 8px;
   font-size: 12px;
   font-weight: 400;
   color: var(--ink);
@@ -152,7 +152,7 @@
 
 .segment > input {
   position: absolute;
-  inset: -3px 0;
+  inset: calc(-1 * var(--space-0)) 0;
   margin: 0;
   opacity: 0;
   cursor: pointer;
@@ -306,50 +306,127 @@
   outline-offset: 2px;
 }
 
-/* A native menu styled as a quiet trigger: the menu it opens is never wider than its options. */
-.select {
-  position: relative;
-  display: inline-grid;
+/* Menu (controls/Menu.tsx): a quiet button showing the choice, and a list under it no wider than it. */
+.menu-trigger {
+  display: inline-flex;
   align-items: center;
-  flex: none;
-}
-
-.select > select {
-  appearance: none;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-width: 0;
   min-height: var(--target);
-  max-width: 152px;
-  padding: 0 30px 0 12px;
+  padding: 0 var(--space-1) 0 var(--space-2);
   border: 1px solid var(--divider);
   border-radius: var(--radius-control);
   background: var(--control-bg);
   color: var(--ink);
-  font: inherit;
   font-size: 14px;
+  text-align: left;
   cursor: pointer;
-  text-overflow: ellipsis;
+  transition: background-color var(--fast) var(--ease);
 }
 
-.select > select:hover {
+.menu-trigger:hover:not(:disabled),
+.menu-trigger.is-open {
   background: var(--control-bg-hover);
 }
 
-.select > select:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+.menu-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
-.select > .icon {
-  position: absolute;
-  right: 8px;
+.menu-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-trigger > .icon {
   width: 16px;
   height: 16px;
-  pointer-events: none;
   color: var(--ink-muted);
+  transition: transform var(--fast) var(--ease);
 }
 
-.select option {
+.menu-trigger.is-open > .icon {
+  transform: rotate(180deg);
+}
+
+.menu-list {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-control);
   background: var(--glass-bg-solid);
   color: var(--ink);
+  box-shadow: 0 0 0 1px var(--divider), var(--glass-shadow);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.menu-list:focus {
+  outline: none;
+}
+
+.menu-option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-1);
+  min-height: var(--target);
+  padding: 12px var(--space-1);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.menu-option.is-active {
+  background: var(--control-bg-hover);
+}
+
+/* Moved there by the keyboard: a visible focus ring as well. */
+.menu-list.is-keys .menu-option.is-active {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.menu-option[aria-selected='true'] .menu-label {
+  font-weight: 650;
+}
+
+.menu-tick {
+  display: grid;
+  place-items: center;
+  height: 20px;
+}
+
+.menu-tick .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.menu-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.menu-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+  overflow-wrap: break-word;
+}
+
+@media (forced-colors: active) {
+  .menu-option.is-active {
+    outline: 2px solid Highlight;
+  }
 }
 
 .nowrap {

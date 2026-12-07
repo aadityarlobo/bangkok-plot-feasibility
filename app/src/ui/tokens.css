@@ -181,11 +181,16 @@
   --radius-control: 12px;
   --radius-bar: 16px;
   --radius-pill: 999px;
-  --space-1: 6px;
-  --space-2: 10px;
+  /* One spacing scale for every gap and padding in the panels: 4 inside a control, 8 between controls of
+     one group, 12 between groups, 16 for card padding and between blocks, 24 between sections. */
+  --space-0: 4px;
+  --space-1: 8px;
+  --space-2: 12px;
   --space-3: 16px;
   --space-4: 24px;
-  --gap: 12px;
+  --gap: var(--space-2);
+  /* The theme change eases panel colours over this long (the map uses the same). */
+  --theme-ease: 240ms;
   --target: 44px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fast: 0.16s;

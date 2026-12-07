@@ -65,6 +65,8 @@ export function useEngine(site: SiteData | null): void {
 
     onInputs(useCaseStore.getState().inputs, null);
     const offCase = useCaseStore.subscribe((s, prev) => {
+      // A new plot (drawn, example, link) starts on the design with the most floor area, not the old pick.
+      if (s.plotSerial !== prev.plotSerial) results().startFresh();
       if (s.inputs !== prev.inputs) onInputs(s.inputs, prev.inputs);
     });
 

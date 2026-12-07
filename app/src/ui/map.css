@@ -43,12 +43,12 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 20px 18px;
+  padding: 0 20px var(--space-3);
   scrollbar-width: thin;
 }
 
 .panel-right .panel-scroll {
-  padding-top: 14px;
+  padding-top: var(--space-2);
 }
 
 /* The results scroll box comes to rest on a whole section or row, never on a row cut in half at its top
@@ -56,8 +56,8 @@
    paddings match the box's own paddings. */
 .panel-scroll {
   scroll-snap-type: y mandatory;
-  scroll-padding-top: 14px;
-  scroll-padding-bottom: 18px;
+  scroll-padding-top: var(--space-2);
+  scroll-padding-bottom: var(--space-3);
 }
 
 .app.is-medium .panel-scroll {
@@ -100,15 +100,15 @@
   z-index: 11;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-2);
   max-width: calc(100% - 32px);
-  padding: 6px 6px 6px 18px;
+  padding: var(--space-0) var(--space-0) var(--space-0) var(--space-3);
   border-radius: var(--radius-bar);
   transform: translateX(-50%);
 }
 
 .draw-bar.is-tip {
-  padding: 12px 18px;
+  padding: var(--space-2) var(--space-3);
 }
 
 .draw-text.is-fail {
@@ -119,7 +119,8 @@
 .app.is-wide.has-plot .draw-bar {
   left: 404px;
   right: 84px;
-  width: max-content;
+  /* As wide as its words, but never over the map tools: long tips wrap. */
+  width: fit-content;
   max-width: none;
   margin: 0 auto;
   transform: none;
@@ -134,9 +135,14 @@
   white-space: nowrap;
 }
 
+.app.is-medium .draw-text,
+.app.is-wide.has-plot .draw-text {
+  white-space: normal;
+}
+
 .draw-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 
@@ -264,7 +270,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1);
   flex: none;
   width: 100%;
   min-height: var(--target);
@@ -295,11 +301,11 @@
 }
 
 .sheet-body .panel-header {
-  padding: 0 0 8px;
+  padding: 0 0 var(--space-1);
 }
 
 .sheet-body .notice {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-1);
 }
 
 .sheet-sources {
@@ -318,7 +324,7 @@
   justify-self: start;
   width: max-content;
   max-width: calc(100% - 88px);
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-bar);
   font-size: 12px;
   color: var(--ink-muted);
@@ -355,6 +361,11 @@
   margin: 0 -16px 8px;
   padding: 0 16px 8px;
   background: var(--glass-bg-solid);
+}
+
+/* With the rule buttons pinned at the top of the sheet, keyboard focus and scrolled-to rows stop below them. */
+.sheet-body:has(> .sheet-chips) :is(section, li, button, input, summary, a, [tabindex]) {
+  scroll-margin-top: 124px;
 }
 
 .sheet-chips .legend {

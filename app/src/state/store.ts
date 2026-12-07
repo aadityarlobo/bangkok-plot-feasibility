@@ -40,6 +40,8 @@ export interface CaseState {
   linkNote: string | null;
   /** Increments when the camera should fit the plot once (plot closed, example or link loaded). */
   fitRequest: number;
+  /** Increments when a new plot arrives (drawn and closed, example or link loaded): the results start afresh. */
+  plotSerial: number;
   past: Snapshot[];
   future: Snapshot[];
 
@@ -129,6 +131,7 @@ export const useCaseStore = create<CaseState>()((set, get) => {
     theme: readThemePreference(),
     linkNote: null,
     fitRequest: 0,
+    plotSerial: 0,
     past: [],
     future: [],
 
@@ -163,6 +166,7 @@ export const useCaseStore = create<CaseState>()((set, get) => {
         inputs: { ...s.inputs, plot: draft, edges: {} },
         selectedCorner: null,
         fitRequest: s.fitRequest + 1,
+        plotSerial: s.plotSerial + 1,
       }));
     },
 
@@ -230,8 +234,10 @@ export const useCaseStore = create<CaseState>()((set, get) => {
     selectEdge: (id) => set({ selectedEdge: id, selectedCorner: null }),
 
     setEdgeKind: (cornerId, kind) => {
-      record();
       const prev = get().inputs.edges[cornerId];
+      // The choice already in use: no undo step, no new evaluation.
+      if (kind === (prev?.touched ? prev.kind : 'auto')) return;
+      record();
       if (kind === 'auto') return setEdge(cornerId, UNTOUCHED);
       if (kind === 'neighbour') return setEdge(cornerId, { kind, touched: true });
       if (kind === 'waterway') {
@@ -290,6 +296,7 @@ export const useCaseStore = create<CaseState>()((set, get) => {
         selectedEdge: null,
         linkNote: note,
         fitRequest: s.fitRequest + 1,
+        plotSerial: s.plotSerial + 1,
       }));
     },
 

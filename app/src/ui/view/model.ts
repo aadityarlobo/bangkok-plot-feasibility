@@ -181,7 +181,12 @@ export interface CheckView {
   design: string;
   pass: boolean | null;
   note: string;
+  /** An informational row the tool assumed without checking: shown with its own neutral mark, never counted. */
+  assumed: boolean;
 }
+
+/** A row whose value the tool assumed and did not check (the engine says "Assumed, not verified"). */
+export const isAssumed = (c: Pick<CheckRow, 'pass' | 'provided'>): boolean => c.pass === null && /^assumed, not verified/i.test(c.provided.trim());
 
 /**
  * The checklist as shown: pass/fail rows, then notes that are not already rules in the rules list
@@ -190,8 +195,8 @@ export interface CheckView {
 export function checklistView(rows: readonly CheckRow[], rules: readonly RuleRow[]): CheckView[] {
   const ruleIds = new Set(rules.map((r) => r.ruleId));
   return rows
-    .filter((c) => c.pass !== null || !ruleIds.has(c.ruleId))
-    .map((c, i) => ({ key: `${c.ruleId}-${i}`, label: clean(c.label), required: clean(c.required), design: clean(shortTop(c.provided)), pass: c.pass, note: clean(c.note) }));
+    .filter((c) => c.pass !== null || !ruleIds.has(c.ruleId) || isAssumed(c))
+    .map((c, i) => ({ key: `${c.ruleId}-${i}`, label: clean(c.label), required: clean(c.required), design: clean(shortTop(c.provided)), pass: c.pass, note: clean(c.note), assumed: isAssumed(c) }));
 }
 
 /** "Top 68.4 m with roof; limit at the top floor's nearest point 68.4 m" read as "68.4 m with roof; limit 68.4 m". */
@@ -324,25 +329,79 @@ export interface CompareRow {
   label: string;
   a: string;
   b: string;
+  /** The first design minus the second, signed, with its unit; a plain word when the two cannot be compared. */
+  diff: string;
+  /** Which figure is better, only where more is plainly better (floor area, its ratio, sellable area, checks). */
+  better: 'a' | 'b' | null;
 }
 
-/** Short figures, with the unit in the row label, so no cell wraps. */
+const MINUS = '−';
+
+/** A signed difference shown at the precision of its figures: "+5,701 sq m", "−14", "Same". */
+function signed(d: number, format: (n: number) => string, unit = ''): string {
+  const text = format(Math.abs(d));
+  if (Number(text.replace(/,/g, '')) === 0) return 'Same';
+  return `${d > 0 ? '+' : MINUS}${text}${unit ? ` ${unit}` : ''}`;
+}
+
+function moreIsBetter(x: number, y: number, format: (n: number) => string): 'a' | 'b' | null {
+  if (format(x) === format(y)) return null;
+  return x > y ? 'a' : 'b';
+}
+
+/** The two designs side by side, with the unit in the row label so no figure cell wraps. */
 export function compareRows(a: Design, b: Design): CompareRow[] {
-  const row = (label: string, f: (d: Design) => string): CompareRow => ({ label, a: f(a), b: f(b) });
+  const num = (label: string, f: (d: Design) => number, format: (n: number) => string, unit: string, ranked = false): CompareRow => ({
+    label,
+    a: format(f(a)),
+    b: format(f(b)),
+    // Differences come from the shown (rounded) figures, so a row always adds up on screen.
+    diff: signed(Number(format(f(a)).replace(/,/g, '')) - Number(format(f(b)).replace(/,/g, '')), format, unit),
+    better: ranked ? moreIsBetter(f(a), f(b), format) : null,
+  });
+  const ca = passCount(a.checklist);
+  const cb = passCount(b.checklist);
+  const fails = (c: PassCount) => c.total - c.pass;
+  const units: CompareRow[] =
+    a.units !== null || b.units !== null
+      ? a.units !== null && b.units !== null
+        ? [num('Units', (d) => d.units ?? 0, fmtInt, '')]
+        : [{ label: 'Units', a: a.units === null ? '-' : fmtInt(a.units), b: b.units === null ? '-' : fmtInt(b.units), diff: 'Not comparable', better: null }]
+      : [];
   return [
-    row('Track', (d) => TRACK_LABEL[d.track]),
-    row('Floors', (d) => fmtInt(d.floorsCount)),
-    row('Height, m', (d) => fmt1(d.height.roofDeck)),
-    row('Floor area, sq m', (d) => fmtInt(d.floorArea)),
-    row('Floor area ratio', (d) => fmt2(d.far)),
-    row('Ground floor, sq m', (d) => fmtInt(d.groundCoverage)),
-    row('Open space, sq m', (d) => fmtInt(d.openProvided)),
-    row('Planted, sq m', (d) => fmtInt(d.plantedProvided)),
-    row(`${cap1(a.saleableWord)}, sq m`, (d) => fmtInt(d.saleableArea)),
-    ...(a.units !== null || b.units !== null ? [row('Units', (d) => (d.units === null ? '-' : fmtInt(d.units)))] : []),
-    row('Parking spaces', (d) => fmtInt(d.parkingSpaces)),
-    row('Checks', (d) => passCount(d.checklist).short),
+    { label: 'Track', a: TRACK_LABEL[a.track], b: TRACK_LABEL[b.track], diff: a.track === b.track ? 'Same' : 'Different', better: null },
+    num('Floors', (d) => d.floorsCount, fmtInt, ''),
+    num('Height, m', (d) => d.height.roofDeck, fmt1, 'm'),
+    num('Floor area, sq m', (d) => d.floorArea, fmtInt, 'sq m', true),
+    num('Floor area ratio', (d) => d.far, fmt2, '', true),
+    num('Ground floor, sq m', (d) => d.groundCoverage, fmtInt, 'sq m'),
+    num('Open space, sq m', (d) => d.openProvided, fmtInt, 'sq m'),
+    num('Planted ground, sq m', (d) => d.plantedProvided, fmtInt, 'sq m'),
+    num(`${cap1(a.saleableWord)}, sq m`, (d) => d.saleableArea, fmtInt, 'sq m', true),
+    ...units,
+    num('Parking spaces', (d) => d.parkingSpaces, fmtInt, ''),
+    {
+      label: 'Checks',
+      a: ca.short,
+      b: cb.short,
+      diff: fails(ca) === fails(cb) ? (fails(ca) === 0 ? 'Both pass' : 'Same') : `${fails(ca) < fails(cb) ? a.id : b.id} fails fewer`,
+      better: fails(ca) === fails(cb) ? null : fails(ca) < fails(cb) ? 'a' : 'b',
+    },
   ];
+}
+
+/** One sentence on the trade between two designs, from the figures the table shows. */
+export function compareSentence(a: Design, b: Design): string {
+  const n = (x: number) => Number(fmtInt(x).replace(/,/g, ''));
+  const dArea = n(a.floorArea) - n(b.floorArea);
+  const dFloors = a.floorsCount - b.floorsCount;
+  const dPlanted = n(a.plantedProvided) - n(b.plantedProvided);
+  const sqm = (x: number) => `${fmtInt(Math.abs(x))} sq m`;
+  const head = dArea === 0 ? `${a.id} and ${b.id} give the same floor area` : `${a.id} gives ${sqm(dArea)} ${dArea > 0 ? 'more' : 'less'} floor area than ${b.id}`;
+  const floors =
+    dFloors === 0 ? 'the same number of floors' : `${fmtInt(Math.abs(dFloors))} ${dFloors > 0 ? 'more' : 'fewer'} ${Math.abs(dFloors) === 1 ? 'floor' : 'floors'}`;
+  const planted = dPlanted === 0 ? 'the same planted ground' : `${sqm(dPlanted)} ${dPlanted > 0 ? 'more' : 'less'} planted ground`;
+  return `${head}, with ${floors} and ${planted}.`;
 }
 
 // ---------------------------------------------------------------- designs and tracks

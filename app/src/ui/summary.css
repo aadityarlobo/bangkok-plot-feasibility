@@ -177,6 +177,11 @@
   color: var(--fail-text);
 }
 
+/* Assumed, not checked: neither pass nor fail. */
+.summary-table tr.is-assumed .is-result {
+  font-style: italic;
+}
+
 .summary-table .is-result {
   white-space: nowrap;
   font-weight: 650;
