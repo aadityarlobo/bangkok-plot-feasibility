@@ -1,0 +1,155 @@
+/*
+  Colour tokens: the Thai colours of the days of the week.
+  Each hue has one job and is used identically in the panels and in the map layers
+  (src/scene/colours.ts reads these variables at run time).
+
+    Monday yellow     --accent          fill behind dark text: the one primary action, selected states
+    Tuesday pink      --edge-road       the plot's road edges and their handles
+    Wednesday green   --rule-area       floor area
+    Thursday orange   --rule-setback    setbacks
+    Friday blue       --rule-open       open space
+    Saturday purple   --rule-height     height slope
+    Sunday red        --fail            failed checks and errors, always with an icon and words
+
+  Neutral ink draws neighbour edges, the zone outline and the context buildings.
+  Every hue has a soft tint (chips, row backgrounds) and a text shade that holds 4.5:1 on the glass
+  in its theme; src/ui/contrast.test.ts checks the text pairs over the lightest and darkest map.
+*/
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* ink */
+  --ink: #16171a;
+  --ink-muted: #45474d;
+  --focus: #16171a;
+  --field-border: #7d8087;
+
+  /* glass surfaces */
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --glass-bg-solid: #f7f7f5;
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --glass-hairline: rgba(22, 23, 26, 0.1);
+  --glass-shadow: 0 14px 36px rgba(22, 23, 26, 0.16);
+  --glass-blur: 20px;
+  --control-bg: rgba(22, 23, 26, 0.06);
+  --control-bg-hover: rgba(22, 23, 26, 0.11);
+  --field-bg: rgba(255, 255, 255, 0.9);
+  --divider: rgba(22, 23, 26, 0.12);
+
+  /* Monday yellow */
+  --accent: #e9b824;
+  --accent-hover: #ddab17;
+  --accent-ink: #412402;
+  --accent-tint: rgba(233, 184, 36, 0.16);
+
+  /* rule families */
+  --rule-setback: #f08a24;
+  --rule-setback-tint: rgba(240, 138, 36, 0.14);
+  --rule-setback-text: #8a4300;
+  --rule-height: #7a4fbf;
+  --rule-height-tint: rgba(122, 79, 191, 0.13);
+  --rule-height-text: #5b3596;
+  --rule-area: #2e9e6b;
+  --rule-area-tint: rgba(46, 158, 107, 0.14);
+  --rule-area-text: #1a6342;
+  --rule-open: #2f7fd1;
+  --rule-open-tint: rgba(47, 127, 209, 0.13);
+  --rule-open-text: #1d5592;
+
+  /* plot edges */
+  --edge-road: #e86a9a;
+  --edge-road-tint: rgba(232, 106, 154, 0.15);
+  --edge-road-text: #9c2656;
+  --edge-neighbour: #2b2c30;
+  --edge-waterway: #4f6b80;
+
+  /* Sunday red */
+  --fail: #d64545;
+  --fail-tint: rgba(214, 69, 69, 0.13);
+  --fail-text: #a82a2a;
+
+  /* map */
+  --map-ground: #f3f2ee;
+  --road-surface: #ffffff;
+  --zone-outline: #3a3b40;
+  --context-building: #dcdbd7;
+  --context-building-unknown: #e7dfcf;
+  --map-label: #3f4146;
+  --map-label-halo: rgba(255, 255, 255, 0.92);
+  --station: #16171a;
+  --handle-bg: #ffffff;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ink: #f2f2f3;
+  --ink-muted: #b4b4b9;
+  --focus: #ffffff;
+  --field-border: #85858c;
+
+  --glass-bg: rgba(18, 18, 20, 0.8);
+  --glass-bg-solid: #141416;
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-hairline: rgba(255, 255, 255, 0.06);
+  --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --control-bg: rgba(255, 255, 255, 0.08);
+  --control-bg-hover: rgba(255, 255, 255, 0.14);
+  --field-bg: rgba(0, 0, 0, 0.35);
+  --divider: rgba(255, 255, 255, 0.12);
+
+  --accent: #f0c544;
+  --accent-hover: #f5d061;
+  --accent-ink: #412402;
+  --accent-tint: rgba(240, 197, 68, 0.16);
+
+  --rule-setback: #f7a95c;
+  --rule-setback-tint: rgba(247, 169, 92, 0.16);
+  --rule-setback-text: #f7a95c;
+  --rule-height: #a987e6;
+  --rule-height-tint: rgba(169, 135, 230, 0.18);
+  --rule-height-text: #c2a9f3;
+  --rule-area: #4cc48c;
+  --rule-area-tint: rgba(76, 196, 140, 0.16);
+  --rule-area-text: #5fd39b;
+  --rule-open: #5d9fe6;
+  --rule-open-tint: rgba(93, 159, 230, 0.18);
+  --rule-open-text: #7fb6f0;
+
+  --edge-road: #f08ab2;
+  --edge-road-tint: rgba(240, 138, 178, 0.16);
+  --edge-road-text: #f59ac0;
+  --edge-neighbour: #e3e3e6;
+  --edge-waterway: #9db7c9;
+
+  --fail: #e86161;
+  --fail-tint: rgba(232, 97, 97, 0.18);
+  --fail-text: #f59a9a;
+
+  --map-ground: #000000;
+  --road-surface: #1b1b1d;
+  --zone-outline: #c9c9cd;
+  --context-building: #2b2b2e;
+  --context-building-unknown: #38332a;
+  --map-label: #c8c8cc;
+  --map-label-halo: rgba(0, 0, 0, 0.9);
+  --station: #f2f2f3;
+  --handle-bg: #16171a;
+}
+
+:root {
+  --font: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --radius-card: 22px;
+  --radius-control: 12px;
+  --radius-pill: 999px;
+  --space-1: 6px;
+  --space-2: 10px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --gap: 12px;
+  --target: 44px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fast: 0.16s;
+}

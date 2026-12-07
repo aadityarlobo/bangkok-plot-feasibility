@@ -1,0 +1,82 @@
+// The real site around the plot: road surfaces, zone outlines, buildings in 3D at their surveyed
+// heights, road names with legal widths, and rail stations.
+
+import type { ExpressionSpecification, FillExtrusionLayerSpecification, Map as MlMap } from 'maplibre-gl';
+import type { Palette } from './colours';
+import type { SiteGeoJson } from './geojson';
+
+export const LAYER = {
+  roadAreas: 'site-road-areas',
+  neighbours: 'site-neighbours',
+  zone: 'site-zone',
+  buildings: 'site-buildings',
+  ghosts: 'site-buildings-ghost',
+  roadLabels: 'site-road-labels',
+  stations: 'site-stations',
+  stationLabels: 'site-station-labels',
+} as const;
+
+const FONT = ['Noto Sans Regular'];
+const FONT_BOLD = ['Noto Sans Bold'];
+
+/** Ground layers go under the plot fill; 3D layers under the plot outline; labels on top. */
+export function addGroundLayers(map: MlMap, geo: SiteGeoJson, c: Palette, beforeId: string | undefined): void {
+  map.addSource(LAYER.roadAreas, { type: 'geojson', data: geo.roadAreas, tolerance: 0.2 });
+  map.addSource(LAYER.zone, { type: 'geojson', data: geo.zone });
+  map.addSource(LAYER.neighbours, { type: 'geojson', data: geo.neighbours });
+  map.addLayer({ id: LAYER.roadAreas, type: 'fill', source: LAYER.roadAreas, minzoom: 13, paint: { 'fill-color': c['--road-surface'] } }, beforeId);
+  map.addLayer({ id: LAYER.neighbours, type: 'line', source: LAYER.neighbours, paint: { 'line-color': c['--zone-outline'], 'line-opacity': 0.35, 'line-width': 1 } }, beforeId);
+  map.addLayer(
+    { id: LAYER.zone, type: 'line', source: LAYER.zone, layout: { 'line-join': 'round' }, paint: { 'line-color': c['--zone-outline'], 'line-width': 2, 'line-dasharray': [3, 2] } },
+    beforeId,
+  );
+}
+
+export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, beforeId: string | undefined): void {
+  map.addSource(LAYER.buildings, { type: 'geojson', data: geo.buildings, tolerance: 0.25, buffer: 64 });
+  const paint: FillExtrusionLayerSpecification['paint'] = {
+    'fill-extrusion-color': ['case', ['get', 'known'], c['--context-building'], c['--context-building-unknown']],
+    'fill-extrusion-height': ['get', 'height'],
+    'fill-extrusion-base': 0,
+    'fill-extrusion-vertical-gradient': true,
+  };
+  map.addLayer({ id: LAYER.buildings, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, paint: { ...paint, 'fill-extrusion-opacity': 1 } }, beforeId);
+  // Existing buildings on the plot are ghosted (SPEC 15.I).
+  map.addLayer({ id: LAYER.ghosts, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, filter: ['in', ['get', 'id'], ['literal', []]], paint: { ...paint, 'fill-extrusion-opacity': 0.22 } }, beforeId);
+}
+
+export function addLabelLayers(map: MlMap, geo: SiteGeoJson, c: Palette): void {
+  map.addSource(LAYER.roadLabels, { type: 'geojson', data: geo.roads });
+  map.addSource(LAYER.stations, { type: 'geojson', data: geo.stations });
+  const text = { 'text-color': c['--map-label'], 'text-halo-color': c['--map-label-halo'], 'text-halo-width': 1.6 };
+  map.addLayer({
+    id: LAYER.roadLabels,
+    type: 'symbol',
+    source: LAYER.roadLabels,
+    minzoom: 15,
+    filter: ['any', ['get', 'register'], ['>=', ['zoom'], 16.5]],
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': 12, 'symbol-spacing': 320, 'text-max-angle': 30 },
+    paint: text,
+  });
+  map.addLayer({
+    id: LAYER.stations,
+    type: 'circle',
+    source: LAYER.stations,
+    paint: { 'circle-radius': 6, 'circle-color': c['--station'], 'circle-stroke-color': c['--map-label-halo'], 'circle-stroke-width': 2.5 },
+  });
+  map.addLayer({
+    id: LAYER.stationLabels,
+    type: 'symbol',
+    source: LAYER.stations,
+    layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 13, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
+    paint: text,
+  });
+}
+
+/** Shows the given building ids as ghosts and hides them from the solid layer. */
+export function setGhosts(map: MlMap, ids: readonly number[]): void {
+  if (!map.getLayer(LAYER.buildings)) return;
+  const list: ExpressionSpecification = ['literal', [...ids]];
+  map.setFilter(LAYER.buildings, ids.length ? ['!', ['in', ['get', 'id'], list]] : null);
+  map.setFilter(LAYER.ghosts, ['in', ['get', 'id'], list]);
+}

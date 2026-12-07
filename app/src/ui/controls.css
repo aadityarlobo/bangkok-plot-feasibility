@@ -1,0 +1,307 @@
+/* Buttons, segmented choices, number steppers and switches. Every target is at least 44 px. */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--control-bg);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--control-bg-hover);
+}
+
+.button.is-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.button.is-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.button.is-quiet {
+  background: transparent;
+}
+
+.button.is-quiet:hover:not(:disabled) {
+  background: var(--control-bg);
+}
+
+.button.is-small {
+  font-size: 13px;
+  justify-self: start;
+  padding: 0 12px;
+}
+
+.button:disabled,
+.icon-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--control-bg);
+}
+
+.icon-button.is-text {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.icon-row {
+  display: flex;
+  gap: 2px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field > legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.field-hint {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fail-text);
+}
+
+.field-error .icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.segmented {
+  display: grid;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--control-bg);
+}
+
+.segment {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: calc(var(--target) - 6px);
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.segment > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segment > input {
+  position: absolute;
+  inset: -3px 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segment:hover {
+  background: var(--control-bg);
+}
+
+.segment:has(input:checked) {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+
+.segment:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: var(--target) minmax(0, 1fr) var(--target);
+  align-items: center;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+}
+
+.stepper.is-invalid {
+  border-color: var(--fail);
+  box-shadow: inset 0 0 0 1px var(--fail);
+}
+
+.stepper-button {
+  display: grid;
+  place-items: center;
+  height: var(--target);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.stepper-button:hover:not(:disabled) {
+  background: var(--control-bg);
+}
+
+.stepper-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stepper-input {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stepper-input input {
+  width: 6ch;
+  min-width: 0;
+  min-height: calc(var(--target) - 2px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper-input input:focus-visible {
+  outline: none;
+}
+
+.stepper:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.stepper-unit {
+  font-size: 13px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.switch-label {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.switch > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch-track {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  background: var(--control-bg-hover);
+  box-shadow: inset 0 0 0 1px var(--field-border);
+  transition: background-color var(--fast) var(--ease);
+}
+
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--handle-bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform var(--fast) var(--ease);
+}
+
+.switch > input:checked + .switch-track {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.switch > input:checked + .switch-track::after {
+  transform: translateX(18px);
+  background: var(--accent-ink);
+}
+
+.switch > input:focus-visible + .switch-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

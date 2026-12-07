@@ -1,0 +1,210 @@
+// Owns the MapLibre map. This is the public drawing API for later slices:
+//   setSolids(layerId, solids, options)  stacks of floor slices (allowed space, designs)
+//   clearSolids(layerId)
+//   fitTo(points), resetView(), setPlot(view), setGhosts(ids)
+// Everything drawn is kept here and re-added when the theme swaps the basemap style.
+
+import { LngLatBounds, Map as MlMap, setWorkerUrl, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import type { LngLat } from '../types';
+import type { SiteBundle } from '../data/load';
+import type { Dimension } from '../state/store';
+import type { Theme } from '../state/theme';
+import { readPalette } from './colours';
+import { addBuildingLayers, addGroundLayers, addLabelLayers, setGhosts } from './contextLayers';
+import { siteGeoJson } from './geojson';
+import { addPlotFill, addPlotLines, EMPTY_PLOT, PLOT_LAYER, updatePlot, type PlotView } from './plotLayers';
+import { dropSolids, putSolids, type Solid, type SolidLayerOptions, type SolidSet } from './solidLayers';
+
+// MapLibre 6 loads its worker from a separate file; Vite bundles it and gives its address.
+setWorkerUrl(workerUrl);
+
+const STYLES: Record<Theme, string> = {
+  light: 'https://tiles.openfreemap.org/styles/positron',
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+};
+
+/** Basemap layers that would duplicate the site data: its buildings and its road names. */
+const HIDDEN_SOURCE_LAYERS = new Set(['building', 'transportation_name']);
+
+export const PITCH_3D = 55;
+const BEARING = -18;
+
+export interface Padding {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export class MapController {
+  readonly map: MlMap;
+  private theme: Theme;
+  private dimension: Dimension = '3d';
+  private bundle: SiteBundle | null = null;
+  private plot: PlotView = EMPTY_PLOT;
+  private ghosts: number[] = [];
+  private readonly solids = new Map<string, SolidSet>();
+  private padding: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
+  private installed = false;
+  private contextAdded = false;
+
+  constructor(container: HTMLElement, theme: Theme) {
+    this.theme = theme;
+    this.map = new MlMap({
+      container,
+      center: [100.5715, 13.7365],
+      zoom: 14.6,
+      pitch: PITCH_3D,
+      bearing: BEARING,
+      maxPitch: 70,
+      attributionControl: false,
+      canvasContextAttributes: { antialias: true },
+      fadeDuration: reducedMotion() ? 0 : 200,
+    });
+    this.map.on('style.load', () => this.install());
+    this.loadStyle();
+  }
+
+  destroy(): void {
+    this.map.remove();
+  }
+
+  setTheme(theme: Theme): void {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    this.loadStyle();
+  }
+
+  setSite(bundle: SiteBundle): void {
+    if (this.bundle === bundle) return;
+    const first = this.bundle === null;
+    this.bundle = bundle;
+    // Open on the whole zone, unless a plot (from a link) is already there to look at.
+    if (first && !this.plot.ring.length) this.resetView(true);
+    if (this.installed && !this.contextAdded) this.addContext();
+  }
+
+  setPlot(view: PlotView): void {
+    this.plot = view;
+    if (this.installed) updatePlot(this.map, view);
+  }
+
+  /** Building ids drawn as ghosts (existing buildings on the plot). */
+  setGhosts(ids: number[]): void {
+    this.ghosts = ids;
+    if (this.contextAdded) setGhosts(this.map, ids);
+  }
+
+  /** Draws extruded solids under one layer id, replacing what that id drew before. */
+  setSolids(layerId: string, solids: readonly Solid[], options: SolidLayerOptions = {}): void {
+    const set = { solids, options };
+    this.solids.set(layerId, set);
+    if (this.installed) putSolids(this.map, layerId, set, readPalette(), PLOT_LAYER.casing);
+  }
+
+  clearSolids(layerId: string): void {
+    this.solids.delete(layerId);
+    if (this.installed) dropSolids(this.map, layerId);
+  }
+
+  /** Space kept clear by the panels floating over the map, in pixels. */
+  setPadding(p: Padding): void {
+    this.padding = p;
+  }
+
+  setDimension(d: Dimension): void {
+    if (d === this.dimension) return;
+    this.dimension = d;
+    const duration = reducedMotion() ? 0 : 500;
+    if (d === '2d') {
+      this.map.easeTo({ pitch: 0, duration });
+      this.map.once('moveend', () => {
+        if (this.dimension === '2d') this.map.setMaxPitch(0);
+      });
+      this.map.touchPitch.disable();
+    } else {
+      this.map.setMaxPitch(70);
+      this.map.touchPitch.enable();
+      this.map.easeTo({ pitch: PITCH_3D, duration });
+    }
+  }
+
+  /** Fits the camera to some points once, keeping clear of the panels. */
+  fitTo(points: readonly LngLat[], bearing = this.map.getBearing(), instant = false): void {
+    if (!points.length) return;
+    const bounds = new LngLatBounds(points[0], points[0]);
+    for (const p of points) bounds.extend(p);
+    const m = 48;
+    const p = this.padding;
+    const canvas = this.map.getCanvas();
+    // Keep the padding inside the canvas, or MapLibre refuses to fit.
+    const room = (a: number, b: number, size: number) => (a + b + 2 * m < size - 40 ? [a + m, b + m] : [m / 2, m / 2]);
+    const [left, right] = room(p.left, p.right, canvas.clientWidth);
+    const [top, bottom] = room(p.top, p.bottom, canvas.clientHeight);
+    this.map.fitBounds(bounds, {
+      padding: { top, bottom, left, right },
+      maxZoom: 18.6,
+      pitch: this.dimension === '3d' ? PITCH_3D : 0,
+      bearing,
+      duration: instant || reducedMotion() ? 0 : 900,
+    });
+  }
+
+  /** Back to the plot (or the whole zone) from the default angle. */
+  resetView(instant = false): void {
+    const target = this.plot.ring.length ? this.plot.ring : (this.bundle?.site.zone.polygons.flatMap((p) => p[0]) ?? []);
+    this.fitTo(target, BEARING, instant);
+  }
+
+  zoomBy(delta: number): void {
+    this.map.easeTo({ zoom: this.map.getZoom() + delta, duration: reducedMotion() ? 0 : 250 });
+  }
+
+  resetNorth(): void {
+    this.map.easeTo({ bearing: 0, duration: reducedMotion() ? 0 : 300 });
+  }
+
+  private loadStyle(): void {
+    this.installed = false;
+    this.contextAdded = false;
+    this.map.setStyle(STYLES[this.theme], { diff: false, transformStyle: (_prev, next) => trimBasemap(next) });
+  }
+
+  private install(): void {
+    const c = readPalette();
+    const firstSymbol = this.map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+    addPlotFill(this.map, c, firstSymbol);
+    addPlotLines(this.map, c);
+    this.installed = true;
+    if (this.bundle) this.addContext();
+    for (const [id, set] of this.solids) putSolids(this.map, id, set, c, PLOT_LAYER.casing);
+    updatePlot(this.map, this.plot);
+  }
+
+  private addContext(): void {
+    if (!this.bundle) return;
+    const c = readPalette();
+    const geo = siteGeoJson(this.bundle);
+    addGroundLayers(this.map, geo, c, PLOT_LAYER.fill);
+    addBuildingLayers(this.map, geo, c, PLOT_LAYER.casing);
+    addLabelLayers(this.map, geo, c);
+    this.contextAdded = true;
+    setGhosts(this.map, this.ghosts);
+  }
+}
+
+/** Hides the basemap's buildings and road names, and sets its ground to the theme's colour. */
+function trimBasemap(next: StyleSpecification): StyleSpecification {
+  const ground = readPalette()['--map-ground'];
+  const layers = next.layers.map((l): LayerSpecification => {
+    if (l.type === 'background') return { ...l, paint: { ...l.paint, 'background-color': ground } };
+    if ('source-layer' in l && l['source-layer'] && HIDDEN_SOURCE_LAYERS.has(l['source-layer'])) {
+      return { ...l, layout: { ...l.layout, visibility: 'none' } } as LayerSpecification;
+    }
+    return l;
+  });
+  return { ...next, layers };
+}

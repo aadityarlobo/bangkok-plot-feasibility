@@ -1,0 +1,77 @@
+// What to build: building type, floor-to-floor height and the floor area bonus.
+
+import type { ReactNode } from 'react';
+import type { BonusPct, BonusRoute, BuildingType } from '../types';
+import { useCaseStore } from '../state/store';
+import { NumberField } from './controls/NumberField';
+import { Segmented } from './controls/Segmented';
+
+const TYPES = [
+  { value: 'condo', label: 'Condominium' },
+  { value: 'office', label: 'Office' },
+] as const satisfies readonly { value: BuildingType; label: string }[];
+
+const BONUSES = [0, 5, 10, 15, 20].map((v) => ({ value: v as BonusPct, label: `${v}%` }));
+
+const ROUTES = [
+  { value: 'affordable', label: 'Affordable' },
+  { value: 'water', label: 'Water' },
+  { value: 'green', label: 'Green' },
+] as const satisfies readonly { value: BonusRoute; label: string }[];
+
+const ROUTE_TEXT: Record<BonusRoute, string> = {
+  none: 'Pick how the bonus is earned.',
+  affordable: 'Affordable housing in the building.',
+  water: 'A rainwater retention tank on the plot.',
+  green: 'A certified green building, level 1 to 4.',
+};
+
+interface Props {
+  /** The bonus route's condition with its number filled in, from the rules engine; null until it runs. */
+  bonusCondition: ReactNode | null;
+}
+
+export function BuildingSection({ bonusCondition }: Props) {
+  const inputs = useCaseStore((s) => s.inputs);
+  const set = useCaseStore((s) => s.setSetting);
+  return (
+    <section className="section" aria-labelledby="building-heading">
+      <div className="section-head">
+        <h2 id="building-heading" className="section-title">Building</h2>
+      </div>
+      <Segmented legend="Building type" value={inputs.buildingType} options={TYPES} onChange={(v) => set('buildingType', v)} />
+      <NumberField
+        label="Floor-to-floor height"
+        value={inputs.floorHeight}
+        min={2.8}
+        max={4.5}
+        step={0.1}
+        decimals={1}
+        unit="m"
+        required
+        onChange={(v) => v !== null && set('floorHeight', v)}
+      />
+      <Segmented
+        legend="Floor area bonus"
+        value={inputs.bonusPct}
+        options={BONUSES}
+        onChange={(v) => set('bonusPct', v)}
+        hint={inputs.bonusPct === 0 ? 'Up to 20% more floor area, earned through one of three routes.' : null}
+      />
+      {inputs.bonusPct > 0 ? (
+        <Segmented
+          legend="Bonus route"
+          value={inputs.bonusRoute}
+          options={ROUTES}
+          onChange={(v) => set('bonusRoute', v)}
+          hint={
+            <>
+              {ROUTE_TEXT[inputs.bonusRoute]}
+              {bonusCondition ? <> {bonusCondition}</> : null}
+            </>
+          }
+        />
+      ) : null}
+    </section>
+  );
+}

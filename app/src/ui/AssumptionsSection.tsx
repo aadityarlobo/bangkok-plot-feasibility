@@ -1,0 +1,72 @@
+// The less-used inputs, folded away: shares, unit size, roof allowance, parking and fire lane.
+
+import { useCaseStore } from '../state/store';
+import { NumberField } from './controls/NumberField';
+import { Switch } from './controls/Switch';
+import { ChevronIcon } from './icons';
+
+export function AssumptionsSection() {
+  const inputs = useCaseStore((s) => s.inputs);
+  const set = useCaseStore((s) => s.setSetting);
+  const office = inputs.buildingType === 'office';
+  return (
+    <details className="section disclosure">
+      <summary className="disclosure-summary">
+        <h2 className="section-title">Assumptions</h2>
+        <ChevronIcon />
+      </summary>
+      <div className="disclosure-body">
+        <NumberField
+          label={office ? 'Lettable share' : 'Sellable share'}
+          value={Math.round(inputs.sellableShare * 100)}
+          min={50}
+          max={90}
+          step={1}
+          decimals={0}
+          unit="%"
+          required
+          onChange={(v) => v !== null && set('sellableShare', v / 100)}
+          hint="Of the floor area. An assumption, not a rule."
+        />
+        {office ? null : (
+          <NumberField
+            label="Average unit size"
+            value={inputs.avgUnit}
+            min={25}
+            max={200}
+            step={5}
+            decimals={0}
+            unit="sq m"
+            required
+            onChange={(v) => v !== null && set('avgUnit', v)}
+            hint="Used for the unit and parking counts only."
+          />
+        )}
+        <NumberField
+          label="Roof allowance"
+          value={inputs.roofAllowance}
+          min={0}
+          max={6}
+          step={0.1}
+          decimals={1}
+          unit="m"
+          required
+          onChange={(v) => v !== null && set('roofAllowance', v)}
+          hint="Parapet and roof structures above the top floor. Counts for the height slope only."
+        />
+        <Switch
+          label="Count parking in floor area"
+          checked={inputs.countParking}
+          onChange={(v) => set('countParking', v)}
+          hint={inputs.countParking ? 'Parking sits inside the floor area and comes off the sellable area.' : 'Parking is assumed in basements, outside the floor area.'}
+        />
+        <Switch
+          label="Fire lane counts as planted"
+          checked={inputs.fireLanePlanted}
+          onChange={(v) => set('fireLanePlanted', v)}
+          hint="A judgment call: a paved fire lane is usually not planted area."
+        />
+      </div>
+    </details>
+  );
+}
