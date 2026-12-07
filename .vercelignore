@@ -1,0 +1,16 @@
+# Only the app and its site data go to the build.
+# Leading slashes anchor each line to the top folder, so app/scripts stays.
+/private
+/BRIEF.md
+/.claude
+/.git
+/research
+/data/open
+/scripts
+/SPEC.md
+/DECISIONS.md
+node_modules
+/app/dist
+/app/public/data
+*.log
+.env*

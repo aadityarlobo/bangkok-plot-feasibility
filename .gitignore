@@ -10,3 +10,6 @@ research/samples/
 .vercel/
 app/public/data/
 data/open/
+
+.vercel
+.env*
