@@ -280,7 +280,7 @@ Source: `research/risk-checks.md`, seven checks.
 4. **A plot with no road edge** stays refused; the message says back plots follow a different rule (clause 52(6)) that this tool does not cover.
 5. **Fire lane**: counts as open space, does not count as planted by default; the switch stays. Confirmed that the lane may sit inside the 6 m setback ring.
 6. **Parking counts toward floor area by default**, labelled "our reading, no ruling found". Basements, plant floors and balconies count; the open roof deck does not.
-7. **The "no dwelling below ground" rule is withdrawn.** The second source showed that clause is about ventilation and drainage.
+7. **The "no dwelling below ground" rule stands** (MR 33 clause 7, second paragraph). It was withdrawn here on 7 Dec after a check that read only the clause's first paragraph, and restored on 8 Dec after a non-Claude check found the second paragraph. The tool never places dwellings below ground, so no number changes; the rule is listed for information.
 8. **Informative rows, no pass or fail**: no area-specific height limit found for this zone, with the list of places searched; the 2005 retail ordinance covers the zone (not modelled); hotels and retail are not modelled.
 9. **Data licence**: none is published for the city data. The app ships building outlines, heights and road widths only, credits the department, keeps the fetch script, and says so in the Sources panel.
 

@@ -29,7 +29,7 @@ A plain log of each call, the reason and the source. Raw material for the write-
 | 22 | Speed targets are asserted by their own command, `npm run perf`; the main suite asserts a ceiling ten times looser | A wall-clock target is only meaningful alone on a quiet machine; inside a parallel suite it failed for reasons unrelated to the code. Measured: 8 corners about 21 ms, 12 corners about 31 ms, 30 corners about 115 ms when quiet; about double under load | perf.test.ts |
 
 **Corrections to our own research, kept on record**
-- The rules research said MR 33 clause 7 bans dwellings below ground. A second source showed the clause is about ventilation and drainage. The rule was withdrawn before any code used it.
+- The rules research said MR 33 clause 7 bans dwellings below ground. A second-source check then said the clause is only about ventilation and drainage, and the rule was withdrawn. That check was wrong: it read the first paragraph and missed the second, which is the ban. A non-Claude model (OpenAI, through Codex) caught it on 8 Dec while re-deriving the rule list blind; the Thai text was then re-read and the rule restored. No number changed, because the tool never places dwellings below ground.
 - The rules research attributed a wrong zone number to the research brief. The brief gave no such number; the line was corrected.
 - The first spec let the largest design fail its own checklist (fire lane against planted share). The independent review caught it before any engine code was written.
 - The engine said "the height slope" whenever anything other than the floor area cap stopped a building. An independent break test showed the real limit was usually open space, planting or the facade rule. Fixed, with the tester's plots as tests.
