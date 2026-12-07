@@ -1,0 +1,114 @@
+// Notes the engine cannot make because it never sees roads or buildings (SPEC 7, 15.J): the plot covers
+// existing buildings, overlaps a road surface, or lies near Sukhumvit Road. Notes, not errors.
+
+import type { LngLat, RoadFeature } from '../types';
+import { bboxCentre, makeProjection, pointInRing, pointSegmentDistance, segmentsCross, type XY } from '../data/geo';
+
+/** Sukhumvit Road's name in the road register (the main road, not a soi). */
+export const SUKHUMVIT_NAME = 'ถนนสุขุมวิท';
+/** SPEC 15.J: within this distance of Sukhumvit Road the frontage needs the official map. */
+export const SUKHUMVIT_NOTE_DISTANCE_M = 50;
+
+export interface SiteNote {
+  code: 'buildings' | 'road-surface' | 'sukhumvit';
+  message: string;
+}
+
+interface Box {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function boxOf(points: readonly XY[]): Box {
+  const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const [x, y] of points) {
+    b.minX = Math.min(b.minX, x);
+    b.minY = Math.min(b.minY, y);
+    b.maxX = Math.max(b.maxX, x);
+    b.maxY = Math.max(b.maxY, y);
+  }
+  return b;
+}
+
+const boxesMeet = (a: Box, b: Box, pad = 0): boolean => a.minX - pad <= b.maxX && b.minX - pad <= a.maxX && a.minY - pad <= b.maxY && b.minY - pad <= a.maxY;
+
+const open = (ring: readonly XY[]): XY[] => {
+  const n = ring.length;
+  return n > 1 && ring[0][0] === ring[n - 1][0] && ring[0][1] === ring[n - 1][1] ? ring.slice(0, -1) : [...ring];
+};
+
+/** True when two simple rings share any area (a vertex inside the other, or crossing edges). */
+export function ringsOverlap(a: readonly XY[], b: readonly XY[]): boolean {
+  const p = open(a);
+  const q = open(b);
+  if (p.length < 3 || q.length < 3 || !boxesMeet(boxOf(p), boxOf(q))) return false;
+  if (p.some((v) => pointInRing(v, q)) || q.some((v) => pointInRing(v, p))) return true;
+  for (let i = 0; i < p.length; i++) {
+    const a1 = p[i];
+    const a2 = p[(i + 1) % p.length];
+    for (let j = 0; j < q.length; j++) if (segmentsCross(a1, a2, q[j], q[(j + 1) % q.length])) return true;
+  }
+  return false;
+}
+
+/** Shortest distance in metres between a ring and a polyline (0 when the line enters the ring). */
+export function ringLineDistance(ring: readonly XY[], line: readonly XY[]): number {
+  const p = open(ring);
+  let best = Infinity;
+  for (const v of line) {
+    if (pointInRing(v, p)) return 0;
+  }
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i];
+    const b = p[(i + 1) % p.length];
+    for (let j = 0; j + 1 < line.length; j++) {
+      const c = line[j];
+      const d = line[j + 1];
+      if (segmentsCross(a, b, c, d)) return 0;
+      best = Math.min(best, pointSegmentDistance(a, c, d), pointSegmentDistance(b, c, d), pointSegmentDistance(c, a, b), pointSegmentDistance(d, a, b));
+    }
+  }
+  return best;
+}
+
+export interface SiteNoteInput {
+  plot: readonly LngLat[];
+  /** Existing buildings on the plot (already ghosted on the map). */
+  buildingCount: number;
+  /** Road surface polygons, outer ring first. */
+  roadAreas: readonly (readonly LngLat[][])[];
+  roads: readonly RoadFeature[];
+}
+
+export function siteNotes({ plot, buildingCount, roadAreas, roads }: SiteNoteInput): SiteNote[] {
+  if (plot.length < 3) return [];
+  const proj = makeProjection(bboxCentre(plot));
+  const ring = plot.map(proj.toXY);
+  const box = boxOf(ring);
+  const notes: SiteNote[] = [];
+  if (buildingCount > 0) {
+    notes.push({
+      code: 'buildings',
+      message: `The plot covers ${buildingCount === 1 ? '1 existing building' : `${buildingCount} existing buildings`}, shown faded on the map. The designs assume the plot is cleared.`,
+    });
+  }
+  const onRoad = roadAreas.some((poly) => {
+    const outer = poly[0];
+    if (!outer || outer.length < 3) return false;
+    const xy = outer.map(proj.toXY);
+    return boxesMeet(box, boxOf(xy)) && ringsOverlap(ring, xy);
+  });
+  if (onRoad) notes.push({ code: 'road-surface', message: 'The plot overlaps a road surface on the city base map. Check the boundary against the title deed.' });
+  const near = roads.some(
+    (r) =>
+      r.name === SUKHUMVIT_NAME &&
+      r.lines.some((line) => {
+        const xy = line.map(proj.toXY);
+        return boxesMeet(box, boxOf(xy), SUKHUMVIT_NOTE_DISTANCE_M) && ringLineDistance(ring, xy) <= SUKHUMVIT_NOTE_DISTANCE_M;
+      }),
+  );
+  if (near) notes.push({ code: 'sukhumvit', message: `The plot is within ${SUKHUMVIT_NOTE_DISTANCE_M} m of Sukhumvit Road: check the official map for the Sukhumvit frontage.` });
+  return notes;
+}

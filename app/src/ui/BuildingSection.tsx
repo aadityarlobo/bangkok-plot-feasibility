@@ -5,6 +5,7 @@ import type { BonusPct, BonusRoute, BuildingType } from '../types';
 import { useCaseStore } from '../state/store';
 import { NumberField } from './controls/NumberField';
 import { Segmented } from './controls/Segmented';
+import { ProblemNote } from './ProblemNote';
 
 const TYPES = [
   { value: 'condo', label: 'Condominium' },
@@ -72,6 +73,7 @@ export function BuildingSection({ bonusCondition }: Props) {
           }
         />
       ) : null}
+      <ProblemNote codes={['bonus-route-missing', 'input-out-of-range']} />
     </section>
   );
 }

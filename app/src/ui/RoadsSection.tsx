@@ -4,6 +4,8 @@ import type { EdgeDetail } from '../data/resolve';
 import { formatOneDp } from '../data/units';
 import { useCaseStore } from '../state/store';
 import { NumberField } from './controls/NumberField';
+import { ROAD_PROBLEMS } from './problemCodes';
+import { ProblemNote } from './ProblemNote';
 import { roadTitle } from './roadTitle';
 import { useEdgeDetails } from './useEdgeDetails';
 
@@ -19,7 +21,7 @@ function plannedHint(d: EdgeDetail): string {
   return 'Optional. Fill in only where the plan widens this road.';
 }
 
-function RoadRow({ d }: { d: EdgeDetail }) {
+function RoadRow({ d, edges }: { d: EdgeDetail; edges: number[] }) {
   const s = useCaseStore.getState;
   const key = d.roadKey ?? '';
   const thai = d.road?.name;
@@ -60,6 +62,7 @@ function RoadRow({ d }: { d: EdgeDetail }) {
         onChange={(w) => s().setPlannedWidth(key, w === null ? (d.planWidth !== null ? 0 : null) : w)}
         hint={plannedHint(d)}
       />
+      <ProblemNote codes={ROAD_PROBLEMS} edges={edges} />
       {d.plannedSource === 'user' && d.planWidth !== null ? (
         <button type="button" className="button is-quiet is-small" onClick={() => s().setPlannedWidth(key, null)}>
           Use the plan width
@@ -81,7 +84,7 @@ export function RoadsSection() {
       </div>
       <ul className="road-list">
         {[...roads.values()].map((d) => (
-          <RoadRow key={d.roadKey} d={d} />
+          <RoadRow key={d.roadKey} d={d} edges={details.flatMap((e, i) => (e.roadKey === d.roadKey ? [i] : []))} />
         ))}
       </ul>
     </section>

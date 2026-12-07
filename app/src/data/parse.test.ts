@@ -44,6 +44,6 @@ describe('parsers', () => {
     const s = parseStations({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [100.5, 13.7] }, properties: { name: 'สถานีอโศก', line: null } }] });
     expect(s[0].at).toEqual([100.5, 13.7]);
     const m = parseMeta({ fetched_at: '2026-12-07T11:38:48Z', counts: { buildings: { total: 3 }, roads: { total: 2 }, stations: 1 } });
-    expect(m).toEqual({ fetchedAt: '2026-12-07T11:38:48Z', buildings: 3, roads: 2, stations: 1 });
+    expect(m).toMatchObject({ fetchedAt: '2026-12-07T11:38:48Z', buildings: 3, roads: 2, stations: 1, sources: [], buildingsWithoutHeight: null });
   });
 });

@@ -5,6 +5,8 @@ import { formatRaiNganWah, formatWhole } from '../data/units';
 import { exampleCase } from './examplePlot';
 import { AlertIcon, PenIcon, RedoIcon, TrashIcon, UndoIcon } from './icons';
 import { usePlotFigures } from './usePlotFigures';
+import { PLOT_PROBLEMS } from './problemCodes';
+import { ProblemNote } from './ProblemNote';
 
 export function PlotSection() {
   const drawing = useCaseStore((s) => s.drawing);
@@ -46,6 +48,7 @@ export function PlotSection() {
           <span>The outline crosses itself. Move a corner to untangle it; the figures above are from the last valid outline.</span>
         </p>
       ) : null}
+      {!drawing ? <ProblemNote codes={PLOT_PROBLEMS} /> : null}
 
       {drawing ? (
         <div className="actions">

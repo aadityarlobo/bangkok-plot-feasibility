@@ -284,6 +284,11 @@
   display: grid;
 }
 
+/* display: grid would otherwise override the hidden attribute and show both tabs. */
+.tab-panel[hidden] {
+  display: none;
+}
+
 .load-screen {
   position: absolute;
   inset: 0;

@@ -24,3 +24,8 @@ export const FrameIcon = () => <Icon><path d="M3.5 7V3.5H7M13 3.5h3.5V7M16.5 13v
 export const SunIcon = () => <Icon><circle cx="10" cy="10" r="3.2" /><path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1" /></Icon>;
 export const MoonIcon = () => <Icon><path d="M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8Z" /></Icon>;
 export const ChevronIcon = () => <Icon><path d="m6 8 4 4 4-4" /></Icon>;
+export const InfoIcon = () => <Icon><circle cx="10" cy="10" r="7" /><path d="M10 9v4.5M10 6.4v.1" /></Icon>;
+export const LinkIcon = () => <Icon><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-1 1" /><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l1-1" /></Icon>;
+export const PrintIcon = () => <Icon><path d="M6 7V3.5h8V7M6 14H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2" /><path d="M6 11.5h8v5H6z" /></Icon>;
+export const ExternalIcon = () => <Icon><path d="M11 4h5v5M16 4l-7 7M14 11.5V16H4V6h4.5" /></Icon>;
+export const DocIcon = () => <Icon><path d="M5.5 2.8h6l3 3v11.4h-9z" /><path d="M11.5 2.8v3h3M8 10h4.5M8 13h4.5" /></Icon>;

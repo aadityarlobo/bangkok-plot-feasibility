@@ -5,6 +5,7 @@ import './ui/base.css';
 import './ui/controls.css';
 import './ui/panels.css';
 import './ui/map.css';
+import './ui/results.css';
 import { App } from './ui/App';
 
 const root = document.getElementById('root');

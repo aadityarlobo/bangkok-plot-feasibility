@@ -105,6 +105,22 @@ export class MapController {
     if (this.installed) putSolids(this.map, layerId, set, readPalette(), PLOT_LAYER.casing);
   }
 
+  /**
+   * Sets several solid layers at once. A layer whose solids array and opacity are the same objects as last
+   * time is left alone, so its map source is not rebuilt; an empty list clears the layer.
+   */
+  setSolidsBatch(layers: Readonly<Record<string, { solids: readonly Solid[]; opacity: number }>>): void {
+    for (const [id, next] of Object.entries(layers)) {
+      const prev = this.solids.get(id);
+      if (!next.solids.length) {
+        if (prev) this.clearSolids(id);
+        continue;
+      }
+      if (prev && prev.solids === next.solids && prev.options.opacity === next.opacity) continue;
+      this.setSolids(id, next.solids, { opacity: next.opacity });
+    }
+  }
+
   clearSolids(layerId: string): void {
     this.solids.delete(layerId);
     if (this.installed) dropSolids(this.map, layerId);
@@ -143,10 +159,12 @@ export class MapController {
     // Keep the padding inside the canvas, or MapLibre refuses to fit.
     const room = (a: number, b: number, size: number) => (a + b + 2 * m < size - 40 ? [a + m, b + m] : [m / 2, m / 2]);
     const [left, right] = room(p.left, p.right, canvas.clientWidth);
-    const [top, bottom] = room(p.top, p.bottom, canvas.clientHeight);
+    // In 3D, keep the upper part of the view free for the allowed space rising above the plot.
+    const rise = this.dimension === '3d' ? Math.round(canvas.clientHeight * 0.22) : 0;
+    const [top, bottom] = room(p.top + rise, p.bottom, canvas.clientHeight);
     this.map.fitBounds(bounds, {
       padding: { top, bottom, left, right },
-      maxZoom: 18.6,
+      maxZoom: this.dimension === '3d' ? 18 : 18.6,
       pitch: this.dimension === '3d' ? PITCH_3D : 0,
       bearing,
       duration: instant || reducedMotion() ? 0 : 900,
@@ -175,6 +193,9 @@ export class MapController {
 
   private install(): void {
     const c = readPalette();
+    // A soft light from the upper left of the screen, so the faces of the 3D buildings and the allowed space
+    // take different shades and read as volumes.
+    this.map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: this.theme === 'dark' ? 0.28 : 0.42, position: [1.4, 210, 38] });
     const firstSymbol = this.map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     addPlotFill(this.map, c, firstSymbol);
     addPlotLines(this.map, c);

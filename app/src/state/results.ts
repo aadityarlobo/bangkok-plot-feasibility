@@ -1,0 +1,122 @@
+// What the engine last said, and what the user picked in the results: design, track, rule family,
+// a push, compare, and which dialog is open. Written by the engine bridge (src/ui/useEngine.ts);
+// read by the results panel and the map. The case inputs live in ./store.
+
+import { create } from 'zustand';
+import type { CaseInputs } from '../types';
+import type { Design, DesignId, EngineResult, Problem, PushRequest, TrackId } from '../engine';
+import type { RuleFamily } from '../rules';
+
+export type MapShow = 'both' | 'space' | 'design';
+export type Dialog = 'sources' | 'summary' | null;
+
+export interface ResultsState {
+  /** The last valid result, kept on screen (greyed when stale) while the input is invalid or updating. */
+  result: EngineResult | null;
+  /** The inputs `result` was computed from. */
+  resultFor: CaseInputs | null;
+  /** Why the current input cannot be evaluated; empty when it can. */
+  problems: Problem[];
+  /** The shown result does not match the current input (invalid input, or an answer still pending). */
+  stale: boolean;
+  selected: DesignId | null;
+  /** Track whose allowed space is drawn. */
+  track: TrackId;
+  /** Rule family highlighted on the map. */
+  family: RuleFamily | null;
+  push: PushRequest | null;
+  /** The engine's answer to `push`, or null while it is pending or when none is set. */
+  pushed: Design | null;
+  pushFailed: boolean;
+  pushNote: string | null;
+  /** Second design shown beside the selected one, or null when compare is off. */
+  compare: DesignId | null;
+  mapShow: MapShow;
+  dialog: Dialog;
+
+  applyResult(result: EngineResult, inputs: CaseInputs, current: boolean): void;
+  applyProblems(problems: Problem[]): void;
+  markStale(): void;
+  clear(): void;
+  selectDesign(id: DesignId): void;
+  setTrack(t: TrackId): void;
+  toggleFamily(f: RuleFamily): void;
+  setFamily(f: RuleFamily | null): void;
+  setPush(p: PushRequest): void;
+  applyPushed(d: Design | null, forPush: PushRequest): void;
+  resetPush(note?: string | null): void;
+  setCompare(id: DesignId | null): void;
+  setMapShow(m: MapShow): void;
+  openDialog(d: Dialog): void;
+}
+
+/** The design to show by default: the first one that passes everything, else the first available. */
+export function defaultDesign(result: EngineResult): Design | null {
+  return result.designs.find((d) => d.available && d.valid) ?? result.designs.find((d) => d.available) ?? null;
+}
+
+export const useResultsStore = create<ResultsState>()((set, get) => ({
+  result: null,
+  resultFor: null,
+  problems: [],
+  stale: false,
+  selected: null,
+  track: 'tower',
+  family: null,
+  push: null,
+  pushed: null,
+  pushFailed: false,
+  pushNote: null,
+  compare: null,
+  mapShow: 'both',
+  dialog: null,
+
+  applyResult: (result, inputs, current) => {
+    const s = get();
+    const keep = s.selected ? result.designs.find((d) => d.id === s.selected && d.available) : undefined;
+    const pick = keep ?? defaultDesign(result);
+    const compare = s.compare && s.compare !== pick?.id && result.designs.some((d) => d.id === s.compare && d.available) ? s.compare : null;
+    set({
+      result,
+      resultFor: inputs,
+      problems: [],
+      stale: !current,
+      selected: pick?.id ?? null,
+      // The drawn track follows the design when the design changed underneath the user.
+      track: keep ? s.track : (pick?.track ?? (result.tracks?.tower.allowed ? 'tower' : 'lowrise')),
+      compare,
+    });
+  },
+
+  applyProblems: (problems) => set({ problems, stale: true }),
+  markStale: () => {
+    if (!get().stale) set({ stale: true });
+  },
+  clear: () => set({ result: null, resultFor: null, problems: [], stale: false, selected: null, family: null, push: null, pushed: null, pushFailed: false, pushNote: null, compare: null }),
+
+  selectDesign: (id) => {
+    const s = get();
+    const d = s.result?.designs.find((x) => x.id === id);
+    if (!d || !d.available) return;
+    set({ selected: id, track: d.track, push: null, pushed: null, pushFailed: false, pushNote: null, compare: s.compare === id ? null : s.compare });
+  },
+  setTrack: (track) => set({ track }),
+  toggleFamily: (f) => set((s) => ({ family: s.family === f ? null : f })),
+  setFamily: (family) => set({ family }),
+  setPush: (push) => set({ push, pushed: null, pushFailed: false, pushNote: null }),
+  applyPushed: (d, forPush) => {
+    if (get().push !== forPush) return;
+    set({ pushed: d, pushFailed: d === null });
+  },
+  resetPush: (note = null) => set({ push: null, pushed: null, pushFailed: false, pushNote: note }),
+  setCompare: (compare) => set({ compare }),
+  setMapShow: (mapShow) => set({ mapShow }),
+  openDialog: (dialog) => set({ dialog }),
+}));
+
+/** The design on screen: the pushed version when a push has an answer, else the engine's own. */
+export function shownDesign(s: Pick<ResultsState, 'result' | 'selected' | 'pushed'>): Design | null {
+  if (!s.result || !s.selected) return null;
+  if (s.pushed && s.pushed.id === s.selected) return s.pushed;
+  return s.result.designs.find((d) => d.id === s.selected) ?? null;
+}

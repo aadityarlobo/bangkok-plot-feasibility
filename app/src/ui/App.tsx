@@ -14,7 +14,11 @@ import { MapTools } from './MapTools';
 import { PanelHeader } from './PanelHeader';
 import { PanelTabs } from './PanelTabs';
 import { ResultsPanel } from './ResultsPanel';
-import { SourcesBar, SourcesText } from './Sources';
+import { Headline } from './Headline';
+import { SourcesBar, SourcesPanel } from './Sources';
+import { Summary } from './SummaryDoc';
+import { useEngine } from './useEngine';
+import { useResultsScene } from './useResultsScene';
 import { useLayout, type Layout } from './useLayout';
 import { useShortcuts } from './useShortcuts';
 import { useSiteLoader } from './useSiteLoader';
@@ -45,8 +49,10 @@ export function App() {
   }, [bundle]);
   useUrlSync(bundle ? bundle.meta.fetchedAt : null);
   useShortcuts();
+  useEngine(bundle ? bundle.site : null);
+  useResultsScene(controller);
 
-  const results = <ResultsPanel />;
+  const results = <ResultsPanel bundle={bundle} />;
   const head = (
     <>
       <PanelHeader theme={theme} />
@@ -61,19 +67,20 @@ export function App() {
       {layout === 'phone' ? (
         <BottomSheet size={sheet} onSize={setSheet}>
           {head}
+          <Headline />
           <PanelTabs inputs={<InputsPanel />} results={results} />
-          <p className="sheet-sources">
-            <SourcesText meta={bundle?.meta ?? null} />
-          </p>
+          <SourcesBar meta={bundle?.meta ?? null} compact />
         </BottomSheet>
       ) : (
         <aside className="panel panel-left glass" aria-label="Plot inputs">
           {head}
+          {layout === 'wide' ? null : <Headline />}
           <div className="panel-scroll">{layout === 'wide' ? <InputsPanel /> : <PanelTabs inputs={<InputsPanel />} results={results} />}</div>
         </aside>
       )}
       {layout === 'wide' ? (
         <aside className="panel panel-right glass" aria-label="Rules and designs">
+          <Headline />
           <div className="panel-scroll">{results}</div>
         </aside>
       ) : null}
@@ -85,6 +92,8 @@ export function App() {
       ) : (
         <SourcesBar meta={bundle?.meta ?? null} />
       )}
+      <SourcesPanel meta={bundle?.meta ?? null} />
+      <Summary bundle={bundle} />
       <LoadScreen load={load} />
     </div>
   );

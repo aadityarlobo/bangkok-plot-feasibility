@@ -8,6 +8,8 @@ import { useCaseStore } from '../state/store';
 import { NumberField } from './controls/NumberField';
 import { Segmented } from './controls/Segmented';
 import { AlertIcon } from './icons';
+import { WATER_PROBLEMS } from './problemCodes';
+import { ProblemNote } from './ProblemNote';
 import { roadTitle } from './roadTitle';
 import { useEdgeDetails } from './useEdgeDetails';
 
@@ -63,6 +65,7 @@ function EdgeRow({ d, index, selected }: { d: EdgeDetail; index: number; selecte
           onChange={(w) => s().setWaterWidth(d.cornerId, w)}
         />
       ) : null}
+      <ProblemNote codes={WATER_PROBLEMS} edges={[index]} />
     </li>
   );
 }

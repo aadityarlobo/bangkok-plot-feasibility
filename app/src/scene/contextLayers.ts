@@ -35,7 +35,8 @@ export function addGroundLayers(map: MlMap, geo: SiteGeoJson, c: Palette, before
 export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, beforeId: string | undefined): void {
   map.addSource(LAYER.buildings, { type: 'geojson', data: geo.buildings, tolerance: 0.25, buffer: 64 });
   const paint: FillExtrusionLayerSpecification['paint'] = {
-    'fill-extrusion-color': ['case', ['get', 'known'], c['--context-building'], c['--context-building-unknown']],
+    // Taller buildings take a slightly darker tone, so the skyline reads in depth without competing with the plot.
+    'fill-extrusion-color': ['case', ['get', 'known'], ['interpolate', ['linear'], ['get', 'height'], 12, c['--context-building'], 90, c['--context-building-tall']], c['--context-building-unknown']],
     'fill-extrusion-height': ['get', 'height'],
     'fill-extrusion-base': 0,
     'fill-extrusion-vertical-gradient': true,

@@ -76,6 +76,16 @@
   --zone-outline: #3a3b40;
   --context-building: #dcdbd7;
   --context-building-unknown: #e7dfcf;
+  --context-building-tall: #c6c5c0;
+
+  /* results on the map: the allowed space as neutral glass, a design as stacked plates */
+  --envelope: #6f7f95;
+  --envelope-cut: #8466c2;
+  --envelope-plate: #4d5868;
+  --floor-a: #fffdf7;
+  --floor-b: #d8d2c4;
+  --planted: #a8cdf2;
+  --fire-lane: #2f7fd1;
   --map-label: #3f4146;
   --map-label-halo: rgba(255, 255, 255, 0.92);
   --station: #16171a;
@@ -133,6 +143,15 @@
   --zone-outline: #c9c9cd;
   --context-building: #2b2b2e;
   --context-building-unknown: #38332a;
+  --context-building-tall: #3b3b40;
+
+  --envelope: #a9b8cc;
+  --envelope-cut: #b49be8;
+  --envelope-plate: #c9d2de;
+  --floor-a: #f4f2ec;
+  --floor-b: #b5b1a6;
+  --planted: #2c5482;
+  --fire-lane: #5d9fe6;
   --map-label: #c8c8cc;
   --map-label-halo: rgba(0, 0, 0, 0.9);
   --station: #f2f2f3;
@@ -152,4 +171,5 @@
   --target: 44px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fast: 0.16s;
+  --status-pass: var(--rule-area-text);
 }

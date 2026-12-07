@@ -158,18 +158,59 @@ export function parseRoadAreas(json: unknown): LngLat[][][] {
   return featuresOf(json, 'road_areas.json').flatMap((f) => polygonsOf(f.geometry));
 }
 
+/** One source layer behind a baked file. */
+export interface MetaSource {
+  file: string;
+  /** Map server address of the layer's service. */
+  service: string;
+  layer: number | null;
+  count: number | null;
+}
+
 export interface SiteMeta {
   /** ISO time the BMA data was fetched. */
   fetchedAt: string | null;
   buildings: number | null;
   roads: number | null;
   stations: number | null;
+  /** Per file and source layer, for the Sources panel. */
+  sources: MetaSource[];
+  credit: string | null;
+  buildingsWithoutHeight: number | null;
+  roadsRegister: number | null;
+  roadsRegisterWithWidth: number | null;
+  roadsBasemapOnly: number | null;
+  roadAreas: number | null;
+  neighbours: number | null;
+  warnings: string[];
 }
 
 export function parseMeta(json: unknown): SiteMeta {
   if (!isRec(json)) throw new DataError('meta.json is not an object.');
   const counts = isRec(json.counts) ? json.counts : {};
-  const buildings = isRec(counts.buildings) ? num(counts.buildings.total) : null;
-  const roads = isRec(counts.roads) ? num(counts.roads.total) : null;
-  return { fetchedAt: str(json.fetched_at), buildings, roads, stations: num(counts.stations) };
+  const b = isRec(counts.buildings) ? counts.buildings : {};
+  const r = isRec(counts.roads) ? counts.roads : {};
+  const sources: MetaSource[] = Array.isArray(json.sources)
+    ? json.sources.flatMap((x): MetaSource[] => {
+        if (!isRec(x)) return [];
+        const file = str(x.file);
+        const service = str(x.service);
+        return file && service ? [{ file, service, layer: num(x.layer), count: num(x.count) }] : [];
+      })
+    : [];
+  return {
+    fetchedAt: str(json.fetched_at),
+    buildings: num(b.total),
+    roads: num(r.total),
+    stations: num(counts.stations),
+    sources,
+    credit: str(json.credit),
+    buildingsWithoutHeight: num(b.without_height),
+    roadsRegister: num(r.register),
+    roadsRegisterWithWidth: num(r.register_with_legal_width),
+    roadsBasemapOnly: num(r.basemap_only),
+    roadAreas: num(counts.road_areas),
+    neighbours: num(counts.neighbours),
+    warnings: Array.isArray(json.warnings) ? json.warnings.flatMap((w) => (typeof w === 'string' ? [w] : [])) : [],
+  };
 }
