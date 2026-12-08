@@ -168,3 +168,27 @@ describe('sentences and rows', () => {
     }
   });
 });
+
+describe('B on a notched plot is judged on the plate it builds (DECISIONS 60)', () => {
+  // The example plot with a notch on its south side. The search chose 15 floors of a 422 sq m plate (6,330 sq m);
+  // the clean-up that removes parts narrower than 8 m then left 322 sq m, so B was built at 4,830 sq m while
+  // 14 floors of 449 sq m pass every rule.
+  const NOTCHED = '#v=1&d=2026-12-07&g=bkk2556&p=1005769560,137364410;-392,3777;-3799,-103;1800,-900;0,-900;-1879,-1025;793,-1375&e=r@main:642=15^16;n;n;n;n;n;n&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
+
+  it('B is 14 floors of 449 sq m, 6,286 sq m, with every check passing', () => {
+    const r = fromLink(NOTCHED);
+    expect(r.plot?.area).toBe(1488);
+    const b = design(r, 'B');
+    expect(offered(b)).toBe(true);
+    expect([b.floorsCount, b.floors[0].area, b.floorArea, b.podiumFloors, b.openProvided, b.openRequired, b.plantedRequired]).toEqual([14, 449, 6286, 0, 1039, 447, 224]);
+    expect(b.floors.every((f) => f.area === 449)).toBe(true);
+    expect(b.limit?.short).toBe('Planted ground trims the ground plate');
+  });
+
+  it('the planted share is what trims it: counting the fire lane as planted gives the slope-set plate of 539 sq m', () => {
+    const r = evaluate(engineInput({ ...caseFromLink(NOTCHED), fireLanePlanted: true }), SITE_DATA);
+    const b = design(r, 'B');
+    expect([b.floorsCount, b.floors[0].area, b.floorArea]).toEqual([13, 539, 7007]);
+    expect(b.limit?.short).toBe('Height slope sets plate and height');
+  });
+});
