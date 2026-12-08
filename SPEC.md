@@ -29,6 +29,8 @@ It is a feasibility study, not a permit check. It never claims certainty the res
 | Floor-to-floor height | 2.8 to 4.5 m | 3.2 m |
 | Floor area bonus | 0, 5, 10, 15, 20% with the route named (rule Z-BONUS) | 0% |
 | Sellable share | 50 to 90% of floor area | 75% (assumption, labelled) |
+| Aim for (added 8 Dec) | Most floor area or most sellable area (15.G) | Most floor area |
+| Useful floor depth (added 8 Dec) | 5 to 20 m, the farthest a sellable room may be from an outside wall (15.H) | 8 m condominium, 12 m office (assumption, labelled) |
 | Count parking floors in floor area | switch, PENDING check 2 | counted |
 
 All inputs live in the URL, so a link reopens the same case.
@@ -202,7 +204,7 @@ The review is `research/spec-review.md` (21 findings). All are accepted. Where t
 3. Road width is stored per road, not per edge. Edges on the same road share one width.
 4. New inputs: roof allowance (default 1.2 m, 0 to 6), bonus route (affordable, water, green), fire lane counts as planted (default no), average unit size (default 60 sq m).
 5. While the outline is invalid mid-drag, the last valid result stays on screen, greyed, with the error beside it. The camera never refits during a drag; it refits once when a plot is closed.
-6. The link stores every resolved value (including widths taken from the register) and a data version and plan version.
+6. The link stores every resolved value (including widths taken from the register) and a data version and plan version. The aim (`a=s`) and a useful depth set by hand (`ud=`) are written only when they differ from the defaults, so every older link opens as before (8 Dec).
 7. On a phone there is an explicit Draw mode, so tapping to add a corner never fights with panning.
 8. Pushed designs reset on any input change except theme, with a note. A design pushed across 23 m or 10,000 sq m is re-classed and re-checked under the other track's rules, and says why.
 
@@ -246,6 +248,7 @@ Local flat projection using the WGS84 ellipsoid's two radii of curvature at the 
 - Where fewer than two designs fit, the screen says which track failed and why. "No design fits" is a valid result with reasons. A track that is allowed but offers no design (every design dropped as too small to be a tower, or no plate passes) gives the reason in plain words. A design refused because no plate passes names only the rule or rules that leave no plate: each rule is tested alone, then in pairs (9 Dec).
 - The floor area row of a design that is neither high-rise nor extra-large names both limits, the zone cap and the low-rise limit (9,999 sq m), and which one applies.
 - The height slope row of a passing design shows the limit measured the way the check measures it when the nearest-point measure reads lower than the top: the height at which the top floor would first have a measurable area above the slope (9 Dec).
+- Aim (added 8 Dec). Under "Most floor area" (the default) every design is as above. Under "Most sellable area" each design searches the same free choices (A, C and D: how far the plate is cut back from the rear; C and D also the number of floors; B: the plate level and its cut) for the highest sellable figure (15.H), under the same rules and checks; equal figures go to fewer floors. The design with the most floor area stays unless one strictly beats it, so where both aims give the same design nothing on screen changes. A design chosen this way says in its limit sentence what it sells against the design with the most floor area. Choices are scored on areas (each distinct slice shrunk once) and the best are built and checked exactly; see DECISIONS 44 and 45.
 - Push controls: plus and minus floors, and plate scale about the plate's centroid. Pushing can fail any row.
 - Facade rule (Bangkok clause 53): computed, but shown as "scope not verified for towers" until clause 52(3) is read.
 
@@ -253,6 +256,7 @@ Local flat projection using the WGS84 ellipsoid's two radii of curvature at the 
 - Checks run on the displayed (rounded) values. Ratios are computed from displayed totals.
 - The floor area bonus row shows its condition with the number filled in: affordable area at least extra floor area / 4; water retention at least plot area / 50 cubic metres per 5%; green rating level 1 to 4.
 - Parking: spaces = max(floor area / 120, units when the average unit is 60 sq m or more), labelled "minimum". With "count parking" on, parking area (30 sq m a space) sits inside floor area and comes off sellable area; off, it is assumed in basements, outside floor area. It changes the arithmetic, not the geometry.
+- Lit cap (added 8 Dec). Lit area of a floor = its area minus the area of the floor shrunk inward by the useful floor depth. Parking takes the lowest floors first and is exempt; on every other floor the sellable part is the net area times the share, but no more than the lit area. The cap applies under both aims. When it bites, a note gives the floor area more than the useful depth from an outside wall and how much the figure drops, and the sellable sentence shows the deduction. Sources and the pinned cases it moved: `research/sellable-depth.md`.
 
 **I. What is drawn**
 - The slices, the coverage-limited ground plate, and a level line where the floor area cap is reached, so changing the bonus or the open space visibly changes the picture.
