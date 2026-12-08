@@ -12,7 +12,7 @@ import { loadEnv, type Plugin } from 'vite';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const API_DIR = path.resolve(here, '../api');
 /** The dev server stops reading a body past this; each handler's guard sets its own smaller cap. */
-const HARD_CAP_BYTES = 256 * 1024;
+const HARD_CAP_BYTES = 4.5 * 1024 * 1024;
 
 const SERVER_ONLY = (key: string) => key === 'ANTHROPIC_API_KEY' || key.startsWith('PLOT_');
 
