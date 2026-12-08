@@ -417,7 +417,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
   return (
     <>
       <div ref={box} className="map" role="application" aria-label="3D map of the plot and its surroundings" />
-      {cover === 'gone' ? null : <MapCover fading={cover === 'fading'} />}
+      {cover === 'gone' ? null : <MapCover fading={cover === 'fading'} padding={padding} />}
     </>
   );
 }
