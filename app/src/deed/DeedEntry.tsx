@@ -8,6 +8,9 @@ import './deed.css';
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf';
 
+/** What goes with the file (see client.ts: a picture is redrawn on a canvas as a new JPEG; a PDF goes as it is). */
+export const DEED_FILE_NOTE = 'A PDF is sent whole, with hidden details such as its author. A picture is redrawn first, shrunk if large, and loses its hidden details.';
+
 function DeedIcon() {
   return (
     <svg className="icon" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -95,6 +98,7 @@ export function DeedEntry({ ready }: { ready: boolean }) {
         ) : null}
       </div>
       <p className="field-hint">{phone ? 'A picture or PDF of the title deed.' : 'Choose, drop or paste a picture or PDF of the title deed.'} It is sent to Anthropic's API to be read; this tool does not keep it.</p>
+      <p className="field-hint">{DEED_FILE_NOTE}</p>
       <input
         ref={pick}
         className="deed-file"
