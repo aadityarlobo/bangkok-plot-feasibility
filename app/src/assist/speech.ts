@@ -43,7 +43,7 @@ export const speechSupported = (): boolean => ctor() !== null;
  * Where speech goes. No company is named: which service a browser uses cannot be told for certain from the
  * page (browsers share one engine and one name for the recogniser).
  */
-export const SPEECH_NOTE = 'Your browser sends speech to its own service to turn it into words. Typing sends nothing to it.';
+export const SPEECH_NOTE = "In Chrome, speech is turned into words by Google's service. Typing sends nothing to it.";
 
 const USED_KEY = 'plot-speech-used';
 

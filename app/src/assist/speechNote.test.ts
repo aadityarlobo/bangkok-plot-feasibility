@@ -24,7 +24,7 @@ const bar = () => renderToStaticMarkup(createElement(AssistBar, { bundle: null, 
 
 describe('the note by the microphone', () => {
   it('says plainly where speech goes, naming no company', () => {
-    expect(SPEECH_NOTE).toBe('Your browser sends speech to its own service to turn it into words. Typing sends nothing to it.');
+    expect(SPEECH_NOTE).toBe("In Chrome, speech is turned into words by Google's service. Typing sends nothing to it.");
     expect(SPEECH_NOTE).not.toMatch(/Google|Apple|Microsoft|Chrome|Safari|Edge/);
   });
 
