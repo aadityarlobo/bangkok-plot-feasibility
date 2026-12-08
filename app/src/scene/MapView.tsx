@@ -18,7 +18,7 @@ import { DRAW_MIN_ZOOM, DRAW_ZOOM, useViewStore } from '../state/view';
 import { inZone } from '../state/drawCheck';
 import type { Theme } from '../state/theme';
 import { bearingFromRoad } from './geometry';
-import { buildingsOnPlot, crossingBuildings } from './ghosts';
+import { plotBuildings } from './ghosts';
 import { MapController, type Padding } from './MapController';
 import { PLOT_LAYER, type PlotView } from './plotLayers';
 import { PlotHandles } from './PlotHandles';
@@ -209,8 +209,8 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       orbitTarget(s);
       if (!s.site) return;
       const ring = s.inputs.plot.map((c) => c.at);
-      const cleared = buildingsOnPlot(s.site, ring);
-      ctl.setGhosts(cleared, crossingBuildings(s.site, ring, cleared).map((b) => b.id));
+      const on = plotBuildings(s.site, ring);
+      ctl.setGhosts(on.cleared, on.kept.map((b) => b.id));
     };
 
     const unsubscribe = useCaseStore.subscribe((s, prev) => {

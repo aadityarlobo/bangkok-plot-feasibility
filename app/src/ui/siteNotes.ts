@@ -11,7 +11,7 @@ export const SUKHUMVIT_NAME = 'ถนนสุขุมวิท';
 export const SUKHUMVIT_NOTE_DISTANCE_M = 50;
 
 export interface SiteNote {
-  code: 'buildings' | 'crossing' | 'road-surface' | 'sukhumvit';
+  code: 'buildings' | 'crossing-cleared' | 'crossing' | 'road-surface' | 'sukhumvit';
   message: string;
 }
 
@@ -80,12 +80,14 @@ export interface SiteNoteInput {
   buildingCount: number;
   /** Kept buildings that cross the plot outline, with the area inside it, sq m (scene/ghosts.ts). */
   crossing?: readonly { overlap: number }[];
+  /** Buildings crossing the outline that are treated as on the plot and cleared (scene/ghosts.ts plotBuildings). */
+  crossingCleared?: number;
   /** Road surface polygons, outer ring first. */
   roadAreas: readonly (readonly LngLat[][])[];
   roads: readonly RoadFeature[];
 }
 
-export function siteNotes({ plot, buildingCount, crossing = [], roadAreas, roads }: SiteNoteInput): SiteNote[] {
+export function siteNotes({ plot, buildingCount, crossing = [], crossingCleared = 0, roadAreas, roads }: SiteNoteInput): SiteNote[] {
   if (plot.length < 3) return [];
   const proj = makeProjection(bboxCentre(plot));
   const ring = plot.map(proj.toXY);
@@ -95,6 +97,15 @@ export function siteNotes({ plot, buildingCount, crossing = [], roadAreas, roads
     notes.push({
       code: 'buildings',
       message: `Assumes the ${buildingCount === 1 ? 'existing building is' : `${buildingCount} existing buildings are`} cleared.`,
+    });
+  }
+  if (crossingCleared) {
+    notes.push({
+      code: 'crossing-cleared',
+      message:
+        crossingCleared === 1
+          ? '1 building crosses the plot outline and is counted as on the plot, so cleared. Check the outline.'
+          : `${crossingCleared} buildings cross the plot outline and are counted as on the plot, so cleared. Check the outline.`,
     });
   }
   if (crossing.length) {
