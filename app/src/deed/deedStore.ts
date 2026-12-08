@@ -12,7 +12,7 @@ import { outlineProblem, paperToMetres, type DeedShape } from './geometry';
 export type DeedPhase = 'idle' | 'reading' | 'review' | 'placing';
 
 /** One step of the turn buttons, degrees. */
-export const TURN_STEP_DEG = 5;
+export const TURN_STEP_DEG = 15;
 
 export interface DeedState {
   phase: DeedPhase;
@@ -184,3 +184,6 @@ useCaseStore.subscribe((s, prev) => {
   if (d.phase !== 'placing') return;
   if (prev.drawing && prev.drawWay === 'deed' && (!s.drawing || s.drawWay !== 'deed')) useDeedStore.setState({ phase: d.reading ? 'review' : 'idle' });
 });
+
+// For the headless checks only.
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__deedStore = useDeedStore;

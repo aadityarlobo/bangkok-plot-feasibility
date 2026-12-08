@@ -138,3 +138,22 @@ describe('placeShape', () => {
     near(centroid(p.points), [3, 4]);
   });
 });
+
+describe('cornersOnMap', () => {
+  it('holds the area to the deed area as shown, on the link grid', async () => {
+    const { cornersOnMap } = await import('./onMap');
+    const { makeProjection, lngLatArea } = await import('../data/geo');
+    const { formatOneDp } = await import('../data/units');
+    const proj = makeProjection([100.5768, 13.7366]);
+    for (const area of [4778.8, 451.2, 19844, 1234.5]) {
+      const shape = paperToMetres(PAPER.map(([x, y]) => [x * 1.3 + y * 0.2, y] as XY), area, 17, 0)!;
+      const placed = placeShape(shape, 33, [12, -40], null);
+      const ring = cornersOnMap(placed.points, proj, area);
+      expect(formatOneDp(lngLatArea(ring))).toBe(formatOneDp(area));
+      for (const [lng, lat] of ring) {
+        expect(Math.abs(lng * 1e7 - Math.round(lng * 1e7))).toBeLessThan(1e-6);
+        expect(Math.abs(lat * 1e7 - Math.round(lat * 1e7))).toBeLessThan(1e-6);
+      }
+    }
+  });
+});

@@ -103,7 +103,7 @@ function PaperView({ reading }: { reading: DeedReading }) {
   const pts = corners.map((c) => c.join(',')).join(' ');
   const road = roadEdge !== null && n >= 2 ? [corners[roadEdge], corners[(roadEdge + 1) % n]] : null;
   return (
-    <div className="deed-paper" style={{ aspectRatio: `${v.width} / ${v.height}` }}>
+    <div className="deed-paper">
       <svg ref={svg} viewBox={`${v.x} ${v.y} ${v.width} ${v.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="The paper with the outline as read">
         {reading.paper.kind === 'picture' ? (
           <image href={reading.paper.url} x={0} y={0} width={reading.paper.width} height={reading.paper.height} />
@@ -159,9 +159,12 @@ export function DeedReview() {
   const read = reading.area;
   return (
     <Modal open title="Check the reading" onClose={() => d().close()} className="deed-modal">
+      <div className="deed-view">
       <PaperView reading={reading} />
       {reading.paper.kind === 'pdf' ? <p className="field-hint">The PDF itself is not shown here, only the outline read from it.</p> : null}
       <p className="field-hint">Drag a corner to move it. Select one to move it with the arrow keys or remove it.</p>
+      </div>
+      <div className="deed-side">
       <div className="deed-tools">
         <button type="button" className="button is-small" onClick={() => d().addCorner()}>
           <PlusIcon />
@@ -204,6 +207,7 @@ export function DeedReview() {
         </button>
       </div>
       {blocked && !problem ? <p className="field-hint">{blocked}</p> : null}
+      </div>
     </Modal>
   );
 }
