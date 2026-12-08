@@ -1,0 +1,6 @@
+pages/*.jpg
+!pages/page_01.jpg
+!pages/page_06.jpg
+runs/real*
+runs/*.log
+__pycache__/
