@@ -70,12 +70,12 @@ function LineRow({ line }: { line: Line }) {
   );
 }
 
-export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBundle | null; layout: Layout; theme: Theme; sheetFull: boolean }) {
+export function AssistBar({ bundle, layout, theme, sheetFull, initialOpen = false }: { bundle: SiteBundle | null; layout: Layout; theme: Theme; sheetFull: boolean; initialOpen?: boolean }) {
   const [text, setText] = useState('');
   const [lang, setLang] = useState<SpeechLang>('en-US');
   const [focused, setFocused] = useState(false);
   // Folded to a round button until pressed (or `/`), so the bar does not cover the map.
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const inputRef = useRef<HTMLInputElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
   const status = useAssistStore((s) => s.status);
