@@ -38,6 +38,15 @@ export const MODEL = {
   openDesignExtraShare: 0.1,
   /** SPEC 15.H: parking area per space inside floor area, sq m (rule of thumb, not legal). */
   parkingAreaPerSpace: 30,
+  /**
+   * Useful floor depth (SPEC 15.H, DECISIONS 42): the farthest a sellable room may be from an outside wall, m.
+   * An assumption from design guidance, not law. Condominium: NSW Apartment Design Guide (2015), objective 4D-2,
+   * design criterion 2: in open plan layouts "the maximum habitable room depth is 8m from a window". Office:
+   * British Council for Offices, Guide to Specification (2014), deep plan offices, window to core 6 to 12 m.
+   */
+  usefulDepth: { condo: 8, office: 12 },
+  usefulDepthMin: 5,
+  usefulDepthMax: 20,
   /** SPEC 3 / 15.A.4: input ranges. */
   roadWidthMin: 2,
   roadWidthMax: 60,

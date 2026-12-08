@@ -3,7 +3,7 @@
 
 import { BUILDING_TYPES, MODEL, RULES, ZONE_Y10_4 } from '../rules';
 import type { BuildingTypeEntry, ZoneParams } from '../rules';
-import type { EngineInput, EngineSite } from '../types';
+import type { Aim, EngineInput, EngineSite } from '../types';
 import { pointInPoly, pointSegDist } from './geom';
 import type { Pt } from './geom';
 import { bestChain, buildPlotCtx, primaryRoad } from './plotctx';
@@ -60,6 +60,10 @@ export interface Env {
   frontage18: { chain: Chain; road: Road } | null;
   officeUse: OfficeUse;
   primary: Road;
+  /** What each design aims for. */
+  aim: Aim;
+  /** Farthest a sellable room may be from an outside wall, m (the input, or the type's default). */
+  usefulDepth: number;
   /** Trim frame: depth(p) = dot(p - origin, inward) grows away from the primary road. */
   origin: Pt;
   inward: Pt;
@@ -157,6 +161,8 @@ export function buildEnv(input: EngineInput, site: EngineSite): Env {
     frontage18,
     officeUse: use,
     primary,
+    aim: input.aim ?? 'floorArea',
+    usefulDepth: input.usefulDepth ?? MODEL.usefulDepth[input.buildingType],
     origin: primary.anchor,
     inward: primary.inward,
   };

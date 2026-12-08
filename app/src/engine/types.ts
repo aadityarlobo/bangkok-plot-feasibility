@@ -169,7 +169,9 @@ export type LimitKind =
   | 'lowriseCeiling'
   | 'area30k'
   | 'officeUse'
-  | 'setbacks';
+  | 'setbacks'
+  /** Under "Most sellable area": chosen for its sellable area over the design with the most floor area. */
+  | 'aim';
 
 export interface Limit {
   kind: LimitKind;
@@ -210,6 +212,12 @@ export interface UsableArea {
   word: string;
   /** Plain sentence showing the arithmetic. */
   sentence: string;
+  /** Farthest a sellable room may be from an outside wall, m (the assumption used). */
+  usefulDepth: number;
+  /** Floor area of the non-parking floors more than the useful depth from an outside wall, whole sq m (0 when the cap does not bite). */
+  tooDeep: number;
+  /** How much the lit cap lowers the figure below the plain share, whole sq m (0 when it does not bite). */
+  capCut: number;
 }
 
 export interface LabelledHeight {

@@ -21,6 +21,8 @@ function checkScalars(input: EngineInput, out: Problem[]): void {
   if (!inRange(input.roofAllowance, MODEL.roofAllowanceMin, MODEL.roofAllowanceMax)) bad('Roof allowance', MODEL.roofAllowanceMin, MODEL.roofAllowanceMax, ' m');
   if (!inRange(input.sellableShare, MODEL.sellableMin, MODEL.sellableMax)) bad(`The ${BUILDING_TYPES[input.buildingType]?.saleableWord ?? 'sellable'} share`, MODEL.sellableMin, MODEL.sellableMax, '');
   if (BUILDING_TYPES[input.buildingType]?.hasUnits && !inRange(input.avgUnit, MODEL.avgUnitMin, MODEL.avgUnitMax)) bad('Average unit size', MODEL.avgUnitMin, MODEL.avgUnitMax, ' sq m');
+  if (input.usefulDepth != null && !inRange(input.usefulDepth, MODEL.usefulDepthMin, MODEL.usefulDepthMax)) bad('Useful floor depth', MODEL.usefulDepthMin, MODEL.usefulDepthMax, ' m');
+  if (input.aim !== undefined && input.aim !== 'floorArea' && input.aim !== 'sellable') out.push({ code: 'input-out-of-range', message: 'Pick what the designs aim for.' });
   const ceilingPct = ZONE_Y10_4.bonusCeiling * 100;
   if (!inRange(input.bonusPct, 0, ceilingPct) || input.bonusPct % ZONE_Y10_4.bonusStepPct !== 0) {
     out.push({ code: 'input-out-of-range', message: `The floor area bonus must be 0 to ${fmt(ceilingPct)}% in steps of ${fmt(ZONE_Y10_4.bonusStepPct)}%.` });

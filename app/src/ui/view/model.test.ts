@@ -42,7 +42,7 @@ const design = (over: Partial<Design> = {}): Design => ({
   plantedPolygons: [],
   openPolygons: [],
   fireLanePolygons: [],
-  usable: { parkingArea: 420, netArea: 1179, share: 0.75, sellable: 884, word: 'sellable', sentence: '1,599 sq m less 420 sq m of parking, 75% sellable: 884 sq m.' },
+  usable: { parkingArea: 420, netArea: 1179, share: 0.75, sellable: 884, word: 'sellable', sentence: '1,599 sq m less 420 sq m of parking, 75% sellable: 884 sq m.', usefulDepth: 8, tooDeep: 0, capCut: 0 },
   openSpace: { required: 570, provided: 1098, basis: 'plotShare', ruleId: 'B-OPEN-BKK', basisLabel: '30% of the plot area' },
   heights: { roofDeck: { value: 6.4, label: 'to the roof deck' }, withRoof: { value: 7.6, label: 'with the 1.2 m roof allowance' } },
   checklist: [check(true), check(true), check(null)],
