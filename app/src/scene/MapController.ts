@@ -30,7 +30,7 @@ export const THEME_FADE = 450;
 /** During a theme fade, colours that vary per feature are stepped no more often than this, ms. */
 const PER_FEATURE_STEP = 90;
 /** A fit is redone when the panels or the building's height change this soon after it, ms. */
-const REFIT_WINDOW = 2500;
+const REFIT_WINDOW = 6000;
 const EARTH = 40075016.686;
 
 export const PITCH_3D = 55;
@@ -581,7 +581,8 @@ export class MapController {
     const availW = Math.max(40, W - left - right);
     const availH = Math.max(40, H - top - bottom);
     const mpp = Math.max(((u1 - u0) * slack) / availW, ((s1 - s0) * slack) / availH, 0.05);
-    const maxZoom = pitch ? 18.1 : 18.6;
+    // Close enough that a small plot and its design fill the view.
+    const maxZoom = pitch ? 19.6 : 20;
     const zoom = Math.min(maxZoom, Math.log2((EARTH * Math.cos((centre[1] * Math.PI) / 180)) / (512 * mpp)));
     const mppAt = (EARTH * Math.cos((centre[1] * Math.PI) / 180)) / (512 * 2 ** zoom);
     // The free area's centre sits (left - right) / 2 px right and (top - bottom) / 2 px below the screen centre.

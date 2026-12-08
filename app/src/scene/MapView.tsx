@@ -24,7 +24,7 @@ import { MapController, type Padding } from './MapController';
 import { PLOT_LAYER, type PlotView } from './plotLayers';
 import { PlotHandles } from './PlotHandles';
 import { DrawTools, metresPerPixel, type DrawPreview } from './DrawTools';
-import { fourthCorner, pickDraftSnap } from './cornerSnap';
+import { fourthCorner, handlesSmall, pickDraftSnap } from './cornerSnap';
 import { placeAction } from './handlePick';
 import { DeedPlacer } from '../deed/DeedPlacer';
 import { COVER_FADE_MS, whenFirstFrame } from './firstFrame';
@@ -412,6 +412,22 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       if (z !== useViewStore.getState().zoom) useViewStore.getState().setZoom(z);
     };
     map.on('zoom', onZoom);
+    // A plot small on screen gets smaller handles, so they do not cover its building.
+    const onHandleSize = () => {
+      const ring = store().inputs.plot;
+      let small = false;
+      if (ring.length >= 3) {
+        const pts = ring.map((c) => map.project(c.at));
+        const w = Math.max(...pts.map((q) => q.x)) - Math.min(...pts.map((q) => q.x));
+        const h = Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y));
+        small = handlesSmall(w, h);
+      }
+      map.getContainer().classList.toggle('plot-small', small);
+    };
+    map.on('moveend', onHandleSize);
+    const unsubSize = useCaseStore.subscribe((s, prev) => {
+      if (s.inputs.plot !== prev.inputs.plot) onHandleSize();
+    });
     onZoom();
     const onDouble = (e: MapMouseEvent) => {
       const s = store();
@@ -435,6 +451,8 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       unsubscribe();
       unsubCross();
       map.off('dblclick', onDouble);
+      map.off('moveend', onHandleSize);
+      unsubSize();
       container.removeEventListener('keydown', onKey, { capture: true });
       map.off('moveend', onKeyMove);
       window.clearTimeout(hintTimer);

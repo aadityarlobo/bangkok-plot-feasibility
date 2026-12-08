@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LngLat } from '../types';
 import { makeProjection } from '../data/geo';
 import type { SnapResult } from '../snap/snap';
-import { fourthCorner, pickDraftSnap, SNAP_WORDS } from './cornerSnap';
+import { fourthCorner, handlesSmall, pickDraftSnap, SMALL_PLOT_PX, SNAP_WORDS } from './cornerSnap';
 
 const proj = makeProjection([100.57, 13.73]);
 const at = (x: number, y: number): LngLat => proj.toLngLat([x, y]);
@@ -33,5 +33,12 @@ describe('corner by corner snapping', () => {
     const s = pickDraftSnap(at(2, 1.5), draft, null, mpp, true);
     expect(s).toMatchObject({ kind: 'close', label: 'Close' });
     expect(pickDraftSnap(at(2, 1.5), draft.slice(0, 2), null, mpp).kind).toBe('free');
+  });
+});
+
+describe('handle size', () => {
+  it('is smaller when the plot is small on screen', () => {
+    expect(handlesSmall(80, 120)).toBe(true);
+    expect(handlesSmall(80, SMALL_PLOT_PX + 1)).toBe(false);
   });
 });

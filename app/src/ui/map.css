@@ -739,3 +739,17 @@
 .panel-right .headline {
   padding-right: 56px;
 }
+
+/* A plot small on screen: smaller dots, the same 44 px press targets. */
+.plot-small .map-handle > span {
+  width: 10px;
+  height: 10px;
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.plot-small .map-handle.is-mid > span {
+  width: 7px;
+  height: 7px;
+}

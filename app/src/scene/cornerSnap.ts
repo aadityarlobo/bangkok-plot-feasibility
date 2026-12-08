@@ -46,3 +46,11 @@ export function pickDraftSnap(raw: LngLat, draft: readonly LngLat[], hit: SnapRe
   if (hit && !free) return { at: hit.at, kind: 'snap', label: hit.label, road: isRoad };
   return { at: raw, kind: 'free', label: SNAP_WORDS.free, road: false };
 }
+
+/** Below this size on screen, px across its larger side, a plot's handles are drawn smaller. */
+export const SMALL_PLOT_PX = 160;
+
+/** Whether a plot `w` by `h` px on screen gets the smaller handles. */
+export function handlesSmall(w: number, h: number): boolean {
+  return Math.max(w, h) < SMALL_PLOT_PX;
+}
