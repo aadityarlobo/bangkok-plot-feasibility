@@ -6,7 +6,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useCaseStore } from '../state/store';
-import { DRAW_MIN_ZOOM, useViewStore } from '../state/view';
+import { DRAW_MIN_ZOOM, ORBIT_TIP_MS, useViewStore } from '../state/view';
 import { useResultsStore } from '../state/results';
 import { drawState } from '../state/drawCheck';
 import { useDrawFlow, type RoadStep } from '../state/drawFlow';
@@ -39,7 +39,7 @@ export function DrawBar() {
   const draft = useCaseStore((s) => s.draft);
   const zone = useCaseStore((s) => s.site?.zone ?? null);
   const zoom = useViewStore((s) => s.zoom);
-  const orbitUsed = useViewStore((s) => s.orbitUsed);
+  const orbitTipDone = useViewStore((s) => s.orbitTipDone);
   const dimension = useCaseStore((s) => s.dimension);
   const hasResult = useResultsStore((s) => s.result?.tracks != null);
   const step = useDrawFlow((s) => s.step);
@@ -57,6 +57,13 @@ export function DrawBar() {
     const t = window.setTimeout(() => setTip(false), 4000);
     return () => window.clearTimeout(t);
   }, [drawing]);
+  // The orbit tip: once a result is shown in 3D, until the first drag that turns the view or 6 s.
+  const orbitTip = !drawing && !tip && hasResult && dimension === '3d' && !orbitTipDone;
+  useEffect(() => {
+    if (!orbitTip) return;
+    const t = window.setTimeout(() => useViewStore.getState().endOrbitTip(), ORBIT_TIP_MS);
+    return () => window.clearTimeout(t);
+  }, [orbitTip]);
   if (!drawing) {
     if (tip) {
       return (
@@ -65,9 +72,8 @@ export function DrawBar() {
         </div>
       );
     }
-    // Once a result is shown in 3D, until the first drag that turns the view (this session only).
-    return hasResult && dimension === '3d' && !orbitUsed ? (
-      <div className="draw-bar glass is-tip" role="status">
+    return orbitTip ? (
+      <div className="draw-bar glass is-tip is-orbit-tip" role="status">
         <p className="draw-text">{coarse() ? 'Drag to turn the view. Use two fingers to move the map.' : 'Drag to turn the view. Right-drag to move the map.'}</p>
       </div>
     ) : null;
@@ -113,9 +119,19 @@ export function DrawBar() {
   );
   return (
     <div className="draw-bar glass" role="status">
-      <p className={`draw-text num${st.problem ? ' is-fail' : ''}`} aria-live="polite">
-        {st.text}
-      </p>
+      {hint ? (
+        // A refused press says why for a moment, under the count.
+        <div className="draw-lines">
+          <p className={`draw-text num${st.problem ? ' is-fail' : ''}`}>{st.text}</p>
+          <p className="draw-hint" aria-live="polite">
+            {hint}
+          </p>
+        </div>
+      ) : (
+        <p className={`draw-text num${st.problem ? ' is-fail' : ''}`} aria-live="polite">
+          {st.text}
+        </p>
+      )}
       {st.blocked ? (
         <p className="sr-only" id={id}>
           Finish is unavailable: {st.blocked}

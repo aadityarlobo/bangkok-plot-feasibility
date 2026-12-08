@@ -10,6 +10,9 @@ import type { SiteBundle } from '../data/load';
 import { buildSnapIndex, type SnapIndex, type SnapResult } from '../snap/snap';
 import { bboxCentre, lngLatArea, makeProjection, ringSelfCrosses } from '../data/geo';
 import { resolveEdges } from '../data/resolve';
+import { edgesFor } from '../state/edgeCache';
+import { MERGE_DISTANCE_M } from '../state/plotEdits';
+import { useDrawFlow } from '../state/drawFlow';
 import { useCaseStore, type CaseState } from '../state/store';
 import { DRAW_MIN_ZOOM, DRAW_ZOOM, useViewStore } from '../state/view';
 import { inZone } from '../state/drawCheck';
@@ -20,6 +23,11 @@ import { MapController, type Padding } from './MapController';
 import { PLOT_LAYER, type PlotView } from './plotLayers';
 import { PlotHandles } from './PlotHandles';
 import { DrawTools, type DrawPreview } from './DrawTools';
+import { placeAction } from './handlePick';
+
+/** How long a refused corner's hint stays, ms. */
+const PLACE_HINT_MS = 2500;
+const PLACE_HINT = 'A corner is already there. Place the next one a little further away.';
 
 interface Props {
   bundle: SiteBundle | null;
@@ -51,7 +59,7 @@ function plotView(s: CaseState, pointer: LngLat | null, preview: DrawPreview | n
     return { ring: [], edges: [], draft: [...pts, pts[0]], selectedEdge: null, invalid: false };
   }
   const ring = s.inputs.plot.map((c) => c.at);
-  const details = s.site ? resolveEdges(s.inputs, s.site) : [];
+  const details = s.site ? edgesFor(s.inputs, s.site) : [];
   const draft = s.drawing ? s.draft.map((c) => c.at) : [];
   return {
     ring,
@@ -130,6 +138,11 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         const t0 = performance.now();
         store().dragCorner(id, snapDragged(id, raw, alt));
         tools.lastMoveMs = performance.now() - t0;
+        // For the headless checks only: each drag step's cost, the store and its subscribers and React's render
+        // (which runs in a microtask queued during the store update, so before these).
+        if (import.meta.env.DEV || import.meta.env.VITE_SCENE_PROBE) {
+          queueMicrotask(() => queueMicrotask(() => ((window as unknown as { __dragMs?: number[] }).__dragMs ??= []).push(performance.now() - t0)));
+        }
       },
       endDrag: (id) => {
         tools.hideSnap();
@@ -150,7 +163,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       const s = store();
       ctl.setPlot(plotView(s, pointer, preview));
       const corners = s.drawing ? s.draft : s.inputs.plot;
-      const details = s.site && !s.drawing ? resolveEdges(s.inputs, s.site) : [];
+      const details = s.site && !s.drawing ? edgesFor(s.inputs, s.site) : [];
       handles.update({
         corners,
         closed: !s.drawing && corners.length >= 3,
@@ -166,6 +179,13 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     };
     ctl.onOrbit = () => {
       if (!useViewStore.getState().orbitUsed) useViewStore.getState().setOrbitUsed();
+    };
+    let hintTimer = 0;
+    /** A short line in the draw bar, cleared after a moment. */
+    const placeHint = (text: string | null) => {
+      window.clearTimeout(hintTimer);
+      useDrawFlow.setState({ hint: text, problem: false });
+      if (text) hintTimer = window.setTimeout(() => useDrawFlow.setState({ hint: null }), PLACE_HINT_MS);
     };
 
     const ghosts = (s: CaseState) => {
@@ -206,10 +226,10 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         else map.doubleClickZoom.enable();
       }
       if (fit) {
-        // Look at the plot from across its road, where nothing stands in front of the building.
+        // Look at the plot from across its road, unless another side has fewer and lower buildings in front.
         const ring = s.inputs.plot.map((c) => c.at);
-        const roads = s.site ? resolveEdges(s.inputs, s.site).flatMap((d, i) => (d.kind === 'road' ? [i] : [])) : [];
-        ctl.fitTo(ring, bearingFromRoad(ring, roads) ?? undefined);
+        const roads = s.site ? edgesFor(s.inputs, s.site).flatMap((d, i) => (d.kind === 'road' ? [i] : [])) : [];
+        ctl.fitPlot(ring, bearingFromRoad(ring, roads));
       }
     });
 
@@ -222,6 +242,14 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         s.finishDrawing();
         return;
       }
+      // A press on (or snapped onto) a placed corner adds nothing and never closes the outline early.
+      const action = placeAction(hit ? hit.at : raw, s.draft.map((c) => c.at), MERGE_DISTANCE_M);
+      if (action !== 'add') {
+        if (action === 'close') s.finishDrawing();
+        else placeHint(PLACE_HINT);
+        return;
+      }
+      placeHint(null);
       s.addCorner(hit ? hit.at : raw);
       if (hit && touch) tools.flashSnap(hit.at, hit.label, isRoadKind(hit) ? 'road' : 'other');
     };
@@ -325,6 +353,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       unsubCross();
       container.removeEventListener('keydown', onKey, { capture: true });
       map.off('moveend', onKeyMove);
+      window.clearTimeout(hintTimer);
       tools.destroy();
       handles.destroy();
       ctl.destroy();

@@ -24,7 +24,7 @@ import {
   RESULT_LAYERS,
   type ResultLayer,
 } from '../scene/resultSolids';
-import { resolveEdges } from '../data/resolve';
+import { edgesFor } from '../state/edgeCache';
 import type { Solid } from '../scene/solidLayers';
 import { shownDesign, useResultsStore } from '../state/results';
 import { useCaseStore } from '../state/store';
@@ -145,7 +145,7 @@ export function useResultsScene(controller: MapController | null): void {
       // A road the auto rule took as the nearest one says so on the map, as in the edge list.
       const nearest = new Map<string, number>();
       if (r && cs.site) {
-        for (const d of resolveEdges(cs.inputs, cs.site)) {
+        for (const d of edgesFor(cs.inputs, cs.site)) {
           if (d.roadKey && d.nearestGap != null) nearest.set(d.roadKey, Math.min(d.nearestGap, nearest.get(d.roadKey) ?? Infinity));
         }
       }

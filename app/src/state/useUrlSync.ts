@@ -4,7 +4,7 @@
 
 import { useEffect } from 'react';
 import { DEFAULT_INPUTS } from '../types';
-import { resolveEdges } from '../data/resolve';
+import { edgesFor } from './edgeCache';
 import { useCaseStore } from './store';
 import { decodeHash, encodeCase, inputsFromLink } from './urlHash';
 
@@ -40,7 +40,7 @@ export function useUrlSync(dataFetchedAt: string | null): void {
 
     const write = () => {
       const s = useCaseStore.getState();
-      const hash = `#${encodeCase(s.inputs, resolveEdges(s.inputs, site), dataVersion)}`;
+      const hash = `#${encodeCase(s.inputs, edgesFor(s.inputs, site), dataVersion)}`;
       if (hash !== written && hash !== window.location.hash) {
         history.replaceState(history.state, '', hash);
       }

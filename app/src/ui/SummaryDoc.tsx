@@ -17,6 +17,7 @@ import { FEASIBILITY_SENTENCE } from './share';
 import { DATA_CREDIT, dateText, LICENCE_NOTE, MAP_CREDIT } from './sourcesText';
 import { useSiteNotes } from './useSiteNotes';
 import { isAssumed, limitsDesign, noteTexts, shortTop } from './view/model';
+import { parkingNote } from './parkingNote';
 
 const ROUTE: Record<string, string> = { none: 'none', affordable: 'affordable housing', water: 'water retention', green: 'green building rating' };
 const KIND: Record<string, string> = { road: 'Road', neighbour: 'Neighbour', waterway: 'Waterway' };
@@ -256,6 +257,7 @@ function SummaryBody({ bundle }: { bundle: SiteBundle | null }) {
             <p className="summary-total num">
               Total floor area <N>{fmtInt(usable.floorArea)} sq m</N>
             </p>
+            {parkingNote(usable, input.countParking) ? <p className="summary-muted">{parkingNote(usable, input.countParking)}</p> : null}
           </section>
         ) : null}
 

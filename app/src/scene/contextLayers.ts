@@ -16,6 +16,8 @@ export const LAYER = {
   ghosts: 'site-buildings-ghost',
   crossing: 'site-buildings-crossing',
   crossingLine: 'site-buildings-crossing-line',
+  front: 'site-buildings-front',
+  frontLine: 'site-buildings-front-line',
   flat: 'site-buildings-flat',
   flatLine: 'site-buildings-flat-line',
   roadLabels: 'site-road-labels',
@@ -60,11 +62,17 @@ const bandColour = (c: Palette, h: number | null): string =>
   h === null ? c['--context-building-unknown'] : mixColour(c['--context-building'], c['--context-building-tall'], Math.min(1, Math.max(0, (h - 12) / 78)));
 
 export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, beforeId: string | undefined): void {
-  map.addSource(LAYER.buildings, { type: 'geojson', data: geo.buildings, tolerance: 0.25, buffer: 64 });
+  // Ids promoted, so a building can be marked as standing in front of the plot by feature state.
+  map.addSource(LAYER.buildings, { type: 'geojson', data: geo.buildings, tolerance: 0.25, buffer: 64, promoteId: 'id' });
   const paint: FillExtrusionLayerSpecification['paint'] = {
     'fill-extrusion-height': ['get', 'height'],
     'fill-extrusion-base': 0,
     'fill-extrusion-vertical-gradient': true,
+  };
+  // A building in front of the plot drops to its footprint here; the front layers draw it see-through.
+  const solidPaint: FillExtrusionLayerSpecification['paint'] = {
+    ...paint,
+    'fill-extrusion-height': ['case', ['boolean', ['feature-state', 'front'], false], 0, ['get', 'height']],
   };
   // Existing buildings on the plot are drawn as dashed footprints on the ground only (SPEC 15.I), under
   // everything in 3D, so they never read as part of a design.
@@ -80,7 +88,7 @@ export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, befo
         source: LAYER.buildings,
         minzoom: 13,
         filter: b.filter,
-        paint: { ...paint, 'fill-extrusion-color': bandColour(c, b.height), 'fill-extrusion-opacity': 1, 'fill-extrusion-opacity-transition': { duration: 300, delay: 0 } },
+        paint: { ...solidPaint, 'fill-extrusion-color': bandColour(c, b.height), 'fill-extrusion-opacity': 1, 'fill-extrusion-opacity-transition': { duration: 300, delay: 0 } },
       },
       beforeId,
     );
@@ -94,6 +102,14 @@ export function addBuildingLayers(map: MlMap, geo: SiteGeoJson, c: Palette, befo
   );
   map.addLayer(
     { id: LAYER.crossing, type: 'fill-extrusion', source: LAYER.buildings, minzoom: 13, filter: none, paint: { ...paint, 'fill-extrusion-color': c['--context-building'], 'fill-extrusion-opacity': CROSSING_OPACITY } },
+    beforeId,
+  );
+  // Buildings standing between the camera and the plot: the same see-through look, from a small source of
+  // their own (scene/frontBuildings.ts), so changing the set never rebuilds the 10,000-building tiles.
+  map.addSource(LAYER.front, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.25, buffer: 64 });
+  map.addLayer({ id: LAYER.frontLine, type: 'line', source: LAYER.front, minzoom: 13, paint: { 'line-color': c['--crossing-outline'], 'line-width': 1.5, 'line-opacity': 0.8 } }, beforeId);
+  map.addLayer(
+    { id: LAYER.front, type: 'fill-extrusion', source: LAYER.front, minzoom: 13, paint: { ...paint, 'fill-extrusion-color': c['--context-building'], 'fill-extrusion-opacity': CROSSING_OPACITY } },
     beforeId,
   );
   // Flat footprints, for drawing a plot and the 2D view: shown in place of the 3D buildings.
@@ -113,7 +129,7 @@ export const CROSSING_OPACITY = 0.25;
 /** Flat footprints in place of the 3D buildings (drawing a plot, the 2D view), or back to 3D. */
 export function setFlatBuildings(map: MlMap, flat: boolean): void {
   if (!map.getLayer(LAYER.buildings)) return;
-  for (const id of [...BUILDING_LAYERS, LAYER.crossing]) map.setLayoutProperty(id, 'visibility', flat ? 'none' : 'visible');
+  for (const id of [...BUILDING_LAYERS, LAYER.crossing, LAYER.front, LAYER.frontLine]) map.setLayoutProperty(id, 'visibility', flat ? 'none' : 'visible');
   for (const id of [LAYER.flat, LAYER.flatLine]) map.setLayoutProperty(id, 'visibility', flat ? 'visible' : 'none');
 }
 
@@ -177,6 +193,8 @@ function contextColours(c: Palette): [string, string, unknown][] {
     ...BANDS.map((b): [string, string, unknown] => [b.id, 'fill-extrusion-color', bandColour(c, b.height)]),
     [LAYER.crossingLine, 'line-color', c['--crossing-outline']],
     [LAYER.crossing, 'fill-extrusion-color', c['--context-building']],
+    [LAYER.frontLine, 'line-color', c['--crossing-outline']],
+    [LAYER.front, 'fill-extrusion-color', c['--context-building']],
     [LAYER.flat, 'fill-color', c['--context-building']],
     [LAYER.flatLine, 'line-color', c['--context-building-tall']],
     ...text(LAYER.roadLabels),
@@ -195,4 +213,5 @@ export function recolourContext(map: MlMap, c: Palette): void {
 /** Fades the 3D buildings, so a rule's effect stands out. */
 export function setBuildingsOpacity(map: MlMap, opacity: number): void {
   for (const id of BUILDING_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'fill-extrusion-opacity', opacity);
+  if (map.getLayer(LAYER.front)) map.setPaintProperty(LAYER.front, 'fill-extrusion-opacity', Math.min(CROSSING_OPACITY, opacity));
 }
