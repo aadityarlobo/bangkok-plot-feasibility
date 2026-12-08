@@ -85,10 +85,10 @@ describe('example plot, end to end', () => {
     expect(view.headline?.sentence).toMatch(/^Pushed past the rules: fails /);
   });
 
-  it('shows plot 1,897.6 sq m and a cap of 15,180 = 8 x 1,897.6 rounded down (confirm review item 2)', () => {
-    expect(r.plot?.area).toBe(1897.6);
-    expect(r.tracks?.tower.cap).toBe(Math.floor(8 * 1897.6 + 1e-7));
-    expect(r.tracks?.tower.cap).toBe(15180);
+  it('shows plot 1,753.6 sq m and a cap of 14,028 = 8 x 1,753.6 rounded down (confirm review item 2)', () => {
+    expect(r.plot?.area).toBe(1753.6);
+    expect(r.tracks?.tower.cap).toBe(Math.floor(8 * 1753.6 + 1e-7));
+    expect(r.tracks?.tower.cap).toBe(14028);
   });
 
   it('the summary marks only the rule the engine limit names; open space is not marked on A (confirm review item 5)', () => {

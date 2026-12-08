@@ -24,14 +24,14 @@ describe('the example plot is unchanged where nothing ties', () => {
   it('A, B, C and D keep their figures', () => {
     const r = fromLink(EXAMPLE_LINK);
     const a = design(r, 'A');
-    expect([a.floorArea, a.floorsCount, a.height.roofDeck, a.far, a.saleableArea]).toEqual([14997, 21, 67.2, 7.9, 8187]);
+    expect([a.floorArea, a.floorsCount, a.height.roofDeck, a.far, a.saleableArea]).toEqual([13320, 21, 67.2, 7.59, 7267]);
     expect(a.checklist.filter((c) => c.pass !== null).every((c) => c.pass)).toBe(true);
     expect(a.checklist.filter((c) => c.pass !== null).length).toBe(9);
     const b = design(r, 'B');
-    expect([b.floorArea, b.floorsCount, b.floors[0].area, b.podiumFloors]).toEqual([13651, 17, 803, 0]);
+    expect([b.floorArea, b.floorsCount, b.floors[0].area, b.podiumFloors]).toEqual([11560, 17, 680, 0]);
     // C is stopped by open space and the 23 m limit, so no other floor count reaches the same total.
-    expect([design(r, 'C').floorArea, design(r, 'C').floorsCount]).toEqual([9296, 7]);
-    expect([design(r, 'D').floorArea, design(r, 'D').floorsCount]).toEqual([7966, 7]);
+    expect([design(r, 'C').floorArea, design(r, 'C').floorsCount]).toEqual([8589, 7]);
+    expect([design(r, 'D').floorArea, design(r, 'D').floorsCount]).toEqual([7364, 7]);
   });
 });
 
@@ -166,5 +166,29 @@ describe('sentences and rows', () => {
         expect(top, `${d.id}: ${row?.provided}`).toBeLessThanOrEqual(limit);
       }
     }
+  });
+});
+
+describe('B on a notched plot is judged on the plate it builds (DECISIONS 60)', () => {
+  // The example plot with a notch on its south side. The search chose 15 floors of a 422 sq m plate (6,330 sq m);
+  // the clean-up that removes parts narrower than 8 m then left 322 sq m, so B was built at 4,830 sq m while
+  // 14 floors of 449 sq m pass every rule.
+  const NOTCHED = '#v=1&d=2026-12-07&g=bkk2556&p=1005769560,137364410;-392,3777;-3799,-103;1800,-900;0,-900;-1879,-1025;793,-1375&e=r@main:642=15^16;n;n;n;n;n;n&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
+
+  it('B is 14 floors of 449 sq m, 6,286 sq m, with every check passing', () => {
+    const r = fromLink(NOTCHED);
+    expect(r.plot?.area).toBe(1488);
+    const b = design(r, 'B');
+    expect(offered(b)).toBe(true);
+    expect([b.floorsCount, b.floors[0].area, b.floorArea, b.podiumFloors, b.openProvided, b.openRequired, b.plantedRequired]).toEqual([14, 449, 6286, 0, 1039, 447, 224]);
+    expect(b.floors.every((f) => f.area === 449)).toBe(true);
+    expect(b.limit?.short).toBe('Planted ground trims the ground plate');
+  });
+
+  it('the planted share is what trims it: counting the fire lane as planted gives the slope-set plate of 539 sq m', () => {
+    const r = evaluate(engineInput({ ...caseFromLink(NOTCHED), fireLanePlanted: true }), SITE_DATA);
+    const b = design(r, 'B');
+    expect([b.floorsCount, b.floors[0].area, b.floorArea]).toEqual([13, 539, 7007]);
+    expect(b.limit?.short).toBe('Height slope sets plate and height');
   });
 });

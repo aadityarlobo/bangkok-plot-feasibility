@@ -20,7 +20,12 @@ export const SITE_DATA: SiteData = {
   stations: parseStations(baked('stations')),
 };
 
+/** The example plot (ui/examplePlot.ts), as its share link. */
 export const EXAMPLE_LINK =
+  '#v=1&d=2026-12-07&g=bkk2556&p=1005769560,137364410;-392,3777;-3763,-116;335,-2271;343,-1916&e=r@main:642=15^16;n;n;n;n&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
+
+/** The example before 8 Dec, when its west side crossed a kept building by 99 sq m (DECISIONS 59); it must still open. */
+export const OLD_EXAMPLE_LINK =
   '#v=1&d=2026-12-07&g=bkk2556&p=1005769560,137364410;-392,3777;-3799,-103;-79,-2825;793,-1375&e=r@main:642=15^16;n;n;n;n&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
 
 /** The case a link opens, as the app opens it. */

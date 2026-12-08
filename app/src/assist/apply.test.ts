@@ -191,8 +191,8 @@ describe('buildContext', () => {
     expect(new TextEncoder().encode(json).length).toBeLessThanOrEqual(MAX_CONTEXT_BYTES);
     expect(context).toMatchObject({
       inputs: { buildingType: 'condo', floorToFloorHeight: '3.2 m', view: '3d' },
-      plot: { area: '1,897.6 sq m', corners: 5 },
-      shownDesign: { title: 'A. Full block', figures: { 'Floor area': '14,997 sq m', Floors: '21', Checks: '9/9' } },
+      plot: { area: '1,753.6 sq m', corners: 5 },
+      shownDesign: { title: 'A. Full block', figures: { 'Floor area': '13,320 sq m', Floors: '21', Checks: '9/9' } },
     });
     expect((context.checks as unknown[]).length).toBeGreaterThanOrEqual(9);
     expect((context.designs as unknown[]).length).toBe(4);

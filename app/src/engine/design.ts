@@ -638,6 +638,11 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, 
   const order = slices.map((p, k) => ({ n: k + 1, ub: (k + 1) * polyArea(p) })).sort((a, b) => b.ub - a.ub || b.n - a.n);
   type Best = { n: number; t: number; podium: boolean; gfa: number; cause: TrimCause | null; range: [number, number] };
   const groundConvex = isConvexPoly(slices[0]);
+  /**
+   * Floor area of a level (and base choice) as built, where the clean-up that removes parts narrower than the
+   * minimum width left less than the search measured: the level is then judged on what is built.
+   */
+  const asBuilt = new Map<string, number>();
   /** Search the plate at level n (without, then with, a podium); returns it if it beats the best so far, else the best. */
   const tryLevel = (n: number, best: Best | null): Best | null => {
     const tower = slices[n - 1];
@@ -655,7 +660,7 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, 
       const found = searchTrim(env, evalAt, range, cap, minPlate, isConvexPoly(tower) && groundConvex);
       trims.set(`${n}:${podium}`, found ? { t: found.t, cause: found.cause, base: evalAt(found.t).potential[0] ?? 0 } : null);
       if (found === null) continue;
-      const gfa = fillRows(evalAt(found.t).potential, cap, minPlate).disp;
+      const gfa = Math.min(fillRows(evalAt(found.t).potential, cap, minPlate).disp, asBuilt.get(`${n}:${podium}`) ?? Infinity);
       const better = !best || (gfa >= cap.disp && best.gfa >= cap.disp ? n > best.n : gfa > best.gfa || (gfa === best.gfa && n > best.n));
       return better ? { n, t: found.t, podium, gfa, cause: found.cause, range } : best;
     }
@@ -686,15 +691,24 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, 
   // The search measures the trimmed plate before the clean-up that removes parts narrower than the minimum
   // width; a level whose trimmed plate then falls apart (an L whose arm the height slope narrows below 8 m)
   // is left out and the next best level is used, so the straight tower is not refused while a plate fits.
+  // Where the cap cannot be reached (B holds the most it can), a level whose plate the clean-up only shrinks is
+  // judged again on its built floor area, so a level the clean-up leaves whole can win (DECISIONS 60: a notched
+  // plot gave 15 floors of 322 sq m, 4,830 sq m, where 14 floors of 449 sq m pass every rule). A level the search
+  // found at the cap keeps the tallest-tower choice even when the clean-up leaves it a little short.
   const skip = new Set<number>();
   let why: string | null = null;
-  for (let guard = 0; guard <= order.length; guard++) {
+  for (let guard = 0; guard <= 2 * order.length; guard++) {
     const found = choose(skip);
     if (!found) break;
     const first = buildSlim(env, slices, cap, minPlate, found, found.t);
     if (typeof first === 'string') {
       why = why ?? first;
       skip.add(found.n);
+      continue;
+    }
+    const key = `${found.n}:${found.podium}`;
+    if (found.gfa < cap.disp && first.gfaDisp < found.gfa && !asBuilt.has(key)) {
+      asBuilt.set(key, first.gfaDisp);
       continue;
     }
     return {

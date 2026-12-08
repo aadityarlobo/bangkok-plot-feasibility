@@ -75,7 +75,7 @@ export function fixArticles(text: string): string {
   });
 }
 
-/** A number and its unit never part at a line end: "14,997 sq m" keeps together. */
+/** A number and its unit never part at a line end: "13,320 sq m" keeps together. */
 export function keepUnits(text: string): string {
   return text.replace(/(\d) (?=(?:sq m|sq wah|m|%)(?![a-z]))/g, '$1\u00a0').replace(/\bsq m\b/g, 'sq\u00a0m');
 }
