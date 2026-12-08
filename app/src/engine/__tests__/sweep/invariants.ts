@@ -238,7 +238,10 @@ export function checkResult(input: EngineInput, r: EngineResult): Violation[] {
   const c = r.designs.find((x) => x.id === 'C');
   const dd = r.designs.find((x) => x.id === 'D');
   if (c?.available && dd?.available && dd.floorArea > c.floorArea) out.push({ code: 'd-over-c', design: 'D', detail: `${dd.floorArea} > ${c.floorArea}` });
-  if (c?.available && dd?.available && dd.openProvided < c.openProvided) out.push({ code: 'd-less-open', design: 'D', detail: `${dd.openProvided} < ${c.openProvided}` });
+  // D as "Low and wide" (DECISIONS 61) stands lower on a larger plate: fewer floors than C, and either C's floor area or two floors fewer.
+  if (c?.available && dd?.available && dd.name === 'Low and wide') {
+    if (dd.floorsCount >= c.floorsCount || (dd.floorArea < c.floorArea - dd.floorsCount && dd.floorsCount !== c.floorsCount - 2)) out.push({ code: 'wide-not-lower', design: 'D', detail: `${dd.floorsCount} floors ${dd.floorArea} sq m against C ${c.floorsCount} floors ${c.floorArea} sq m` });
+  } else if (c?.available && dd?.available && dd.openProvided < c.openProvided) out.push({ code: 'd-less-open', design: 'D', detail: `${dd.openProvided} < ${c.openProvided}` });
   // Rule rows: the slope row names the right figure.
   for (const row of r.rules) {
     const m = /the slope stops (.+?) at ([\d,]+) sq m, leaving ([\d,]+) sq m of the cap unused/.exec(row.valueUsed.text);

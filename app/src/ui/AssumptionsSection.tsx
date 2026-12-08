@@ -80,6 +80,9 @@ export function AssumptionsSection() {
           onChange={(v) => set('fireLanePlanted', v)}
           hint="Usually paved, so not planted."
         />
+        <p className="field-hint">
+          Narrowest part of a floor: {2 * MODEL.openingRadiusLowrise} m for a low-rise building, the width of one shophouse bay, and {2 * MODEL.openingRadius} m for a tower. Not law: no legal minimum was found.
+        </p>
       </div>
     </details>
   );

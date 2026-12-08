@@ -1,6 +1,7 @@
 // Notes the engine cannot make because it never sees roads or buildings (SPEC 7, 15.J): the plot covers
 // existing buildings, overlaps a road surface, or lies near Sukhumvit Road. Notes, not errors.
 
+import pc from 'polygon-clipping';
 import type { LngLat, RoadFeature } from '../types';
 import { fmtInt } from '../engine/round';
 import { bboxCentre, makeProjection, pointInRing, pointSegmentDistance, segmentsCross, type XY } from '../data/geo';
@@ -11,7 +12,7 @@ export const SUKHUMVIT_NAME = 'ถนนสุขุมวิท';
 export const SUKHUMVIT_NOTE_DISTANCE_M = 50;
 
 export interface SiteNote {
-  code: 'buildings' | 'crossing' | 'road-surface' | 'sukhumvit';
+  code: 'buildings' | 'crossing-cleared' | 'crossing' | 'road-surface' | 'sukhumvit';
   message: string;
 }
 
@@ -74,18 +75,67 @@ export function ringLineDistance(ring: readonly XY[], line: readonly XY[]): numb
   return best;
 }
 
+/** A plot edge within this distance of a legal road line, at both ends and the middle, lies on it (DECISIONS 67), m. */
+export const LEGAL_LINE_TOLERANCE_M = 0.5;
+
+/** Distance from a point to the nearest segment of some lines, m. */
+function lineDistance(p: XY, lines: readonly (readonly XY[])[]): number {
+  let best = Infinity;
+  for (const line of lines) for (let j = 0; j + 1 < line.length; j++) best = Math.min(best, pointSegmentDistance(p, line[j], line[j + 1]));
+  return best;
+}
+
+/** The plot edges (index i: corner i to corner i + 1) that lie on a legal road line: the centreline offset by half the legal width. */
+export function edgesOnLegalLine(ring: readonly XY[], roads: readonly RoadFeature[], toXY: (p: LngLat) => XY): number[] {
+  const p = open(ring);
+  const box = boxOf(p);
+  const legal = roads
+    .filter((r) => r.width !== null && r.width > 0)
+    .map((r) => ({ half: r.width! / 2, lines: r.lines.map((l) => l.map(toXY)) }))
+    .filter((r) => r.lines.some((l) => boxesMeet(box, boxOf(l), r.half + LEGAL_LINE_TOLERANCE_M)));
+  const out: number[] = [];
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i];
+    const b = p[(i + 1) % p.length];
+    const m: XY = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (legal.some((r) => [a, m, b].every((q) => Math.abs(lineDistance(q, r.lines) - r.half) <= LEGAL_LINE_TOLERANCE_M))) out.push(i);
+  }
+  return out;
+}
+
+/**
+ * True when the plot overlaps a road surface anywhere other than across an edge on a legal road line: a piece of
+ * the overlap that touches such an edge is the base map's surface reaching past the legal line, not a fault of the plot.
+ */
+function overlapsRoadOffLegal(ring: readonly XY[], road: readonly XY[], legalEdges: readonly number[]): boolean {
+  if (!ringsOverlap(ring, road)) return false;
+  if (!legalEdges.length) return true;
+  const p = open(ring);
+  const close = (r: readonly XY[]): [number, number][] => [...open(r), open(r)[0]].map((v) => [v[0], v[1]]);
+  let pieces: [number, number][][][];
+  try {
+    pieces = pc.intersection([close(p)], [close(road)]);
+  } catch {
+    return true;
+  }
+  const edges = legalEdges.map((i) => [p[i], p[(i + 1) % p.length]] as const);
+  return pieces.some((piece) => !piece[0].some((v) => edges.some(([a, b]) => pointSegmentDistance(v as XY, a, b) <= LEGAL_LINE_TOLERANCE_M)));
+}
+
 export interface SiteNoteInput {
   plot: readonly LngLat[];
   /** Existing buildings on the plot (already ghosted on the map). */
   buildingCount: number;
   /** Kept buildings that cross the plot outline, with the area inside it, sq m (scene/ghosts.ts). */
   crossing?: readonly { overlap: number }[];
+  /** Buildings crossing the outline that are treated as on the plot and cleared (scene/ghosts.ts plotBuildings). */
+  crossingCleared?: number;
   /** Road surface polygons, outer ring first. */
   roadAreas: readonly (readonly LngLat[][])[];
   roads: readonly RoadFeature[];
 }
 
-export function siteNotes({ plot, buildingCount, crossing = [], roadAreas, roads }: SiteNoteInput): SiteNote[] {
+export function siteNotes({ plot, buildingCount, crossing = [], crossingCleared = 0, roadAreas, roads }: SiteNoteInput): SiteNote[] {
   if (plot.length < 3) return [];
   const proj = makeProjection(bboxCentre(plot));
   const ring = plot.map(proj.toXY);
@@ -95,6 +145,15 @@ export function siteNotes({ plot, buildingCount, crossing = [], roadAreas, roads
     notes.push({
       code: 'buildings',
       message: `Assumes the ${buildingCount === 1 ? 'existing building is' : `${buildingCount} existing buildings are`} cleared.`,
+    });
+  }
+  if (crossingCleared) {
+    notes.push({
+      code: 'crossing-cleared',
+      message:
+        crossingCleared === 1
+          ? '1 building crosses the plot outline and is counted as on the plot, so cleared. Check the outline.'
+          : `${crossingCleared} buildings cross the plot outline and are counted as on the plot, so cleared. Check the outline.`,
     });
   }
   if (crossing.length) {
@@ -108,11 +167,12 @@ export function siteNotes({ plot, buildingCount, crossing = [], roadAreas, roads
           : `${n} neighbouring buildings cross the plot outline and are kept. Check the outline. The largest overlap is ${largest} sq m.`,
     });
   }
+  const legalEdges = edgesOnLegalLine(ring, roads, proj.toXY);
   const onRoad = roadAreas.some((poly) => {
     const outer = poly[0];
     if (!outer || outer.length < 3) return false;
     const xy = outer.map(proj.toXY);
-    return boxesMeet(box, boxOf(xy)) && ringsOverlap(ring, xy);
+    return boxesMeet(box, boxOf(xy)) && overlapsRoadOffLegal(ring, xy, legalEdges);
   });
   if (onRoad) notes.push({ code: 'road-surface', message: 'The plot overlaps a road surface on the city base map. Check the boundary against the title deed.' });
   const near = roads.some(

@@ -15,6 +15,9 @@ export const MODEL = {
   parallelToleranceDeg: 15,
   /** SPEC 15.E.4: every plate is opened by this radius (no part narrower than twice it), m. */
   openingRadius: 4,
+  /** Low-rise plates are opened by this radius (no part narrower than 4 m): an assumption, the width of one
+   *  Bangkok shophouse bay; no legal minimum was found (DECISIONS 62). The tower keeps 8 m. */
+  openingRadiusLowrise: 2,
   /** Mitred growth limit in multiples of the radius; sharper corners are bevelled. */
   miterLimit: 2,
   /** SPEC 15.E.4: pieces smaller than this are dropped, sq m. */

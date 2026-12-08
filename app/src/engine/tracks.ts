@@ -39,6 +39,8 @@ export interface TrackBuild {
   designs: Design[];
   /** What stopped each design, parallel to designs (null when not available). */
   stops: (Stop | null)[];
+  /** Low-rise only: builds "Low and wide" for the second slot when fewer than two designs are offered (DECISIONS 61). */
+  wide?: () => Built | string;
 }
 
 interface Built {
@@ -416,7 +418,7 @@ export function lowriseTrack(env: Env): TrackBuild {
       const setbacks = lowriseSetbacks(ctx, n, n * fh);
       const footprint = footprintOf(ctx, setbacks, splays);
       const hm = heightModel(ctx, mpolyPoints(footprint).length ? mpolyPoints(footprint) : ctx.ring);
-      const pieces = openPlate(footprint);
+      const pieces = openPlate(footprint, MODEL.openingRadiusLowrise);
       entry = { setbacks, key, footprint, pieces, hm, stack: buildStack(pieces, hm, fh, env.input.roofAllowance, MODEL.minPlateLowrise, nMax) };
       cache.set(key, entry);
     }
@@ -442,8 +444,10 @@ export function lowriseTrack(env: Env): TrackBuild {
   // The allowed space drawn is C's stack, up to the taller of C and D (D's own setbacks are never smaller, see openDesign).
   const shown = Math.min(e.stack.levels.length, Math.max(chosen.n, d.floors.length));
   const stack: Stack = { levels: e.stack.levels.slice(0, shown), next: e.stack.levels[shown] ? { level: shown + 1, pieces: e.stack.levels[shown].pieces } : e.stack.next };
+  const wide = (): Built | string => lowWide(env, c, chosen.n, nMax, entryOf, keyOf);
   return {
     id: 'lowrise',
+    wide,
     allowed: c.design.valid,
     reasons: c.design.valid ? [] : c.design.reasons,
     setbacks: e.setbacks,
@@ -456,6 +460,81 @@ export function lowriseTrack(env: Env): TrackBuild {
     designs: [c.design, d.design],
     stops: [c.stop, d.stop],
   };
+}
+
+const isOffered = (d: Design): boolean => d.available && d.valid;
+
+/** When fewer than two designs would be offered on both tracks together, D's slot becomes "Low and wide" (or says why not). */
+export function lowWideIfAlone(tower: TrackBuild, low: TrackBuild): TrackBuild {
+  const count = [...(tower.allowed ? tower.designs : []), ...(low.allowed ? low.designs : [])].filter(isOffered).length;
+  if (count >= 2 || !low.wide || !low.allowed || !isOffered(low.designs[0]) || isOffered(low.designs[1])) return low;
+  const w = low.wide();
+  const c = low.designs[0];
+  if (typeof w === 'string') {
+    const d = low.designs[1];
+    return { ...low, designs: [c, { ...d, reasons: [...d.reasons, w] }] };
+  }
+  return { ...low, designs: [c, w.design], stops: [low.stops[0], w.stop] };
+}
+
+export const WIDE_NAME = 'Low and wide';
+
+/**
+ * "Low and wide" (owner's rule, 8 Dec; DECISIONS 61): offered in D's place when fewer than two designs would be
+ * offered. The fewest floors that still reach C's floor area with every check passing (a larger plate, a lower
+ * building); if no fewer floors reach it, the most floor area on two floors fewer than C. A reason when neither fits.
+ */
+/** "Low and wide" says first what it was built for, then what limits it. */
+function relimit(b: Built, short: string, lead: string): Built {
+  const l = b.design.limit;
+  b.design.limit = l ? { ...l, short, sentence: `${lead} ${l.sentence}` } : l;
+  return b;
+}
+
+function lowWide(env: Env, c: Built, cN: number, nMax: number, entryOf: (n: number) => LowEntry, keyOf: (n: number) => string): Built | string {
+  const min = MODEL.minPlateLowrise;
+  const cd = c.design;
+  // C's own setbacks and stack, so the design stays inside the allowed space drawn for the track (a lower
+  // building could have narrower setbacks, but the screen and the checks show C's).
+  const entry = entryOf(cN);
+  const build = (n: number, spread: boolean, hi?: number): { b: Built | null; prep: Prepared | null } => {
+    const end: StackEnd = { end: 'slope', rule: 'B-HEIGHT' };
+    const slices = entry.stack.levels.slice(0, n).map((l) => l.chosen);
+    const prep = fillDraft(env, slices, env.lowCap, min, end, spread ? { hi, spreadTo: env.lowCap.disp, explain: false } : { explain: false });
+    if (typeof prep === 'string') return { b: null, prep: null };
+    settleEnd(env, { n, gfa: prep.gfa, prep, end, entry, spread }, nMax, keyOf);
+    const built = buildDesign(env, 'D', WIDE_NAME, 'lowrise', entry.hm, prep);
+    return { b: built.design.valid ? built : null, prep };
+  };
+  // Reaches C's floor area: as much, or at the limit within the rounding of each floor to the nearest sq m.
+  const reaches = (b: Built): boolean => b.design.floorArea >= cd.floorArea || (!!b.stop?.capped && b.design.floorArea >= cd.floorArea - b.design.floorsCount);
+  for (let n = 1; n < cN; n++) {
+    const usual = build(n, false);
+    let b = usual.b && reaches(usual.b) ? usual.b : null;
+    // At the limit on full plates the remainder can be too small for another floor: smaller plates on n floors may reach it.
+    if (!b && usual.prep?.capped) {
+      const spread = build(n, true, usual.prep.t).b;
+      if (spread && reaches(spread)) b = spread;
+    }
+    if (b) {
+      const k = b.design.floorsCount;
+      return relimit(b, 'Fewest floors for the same area', `The fewest floors that reach design C's ${fmtArea(cd.floorArea)}: ${k} floors instead of ${cN}, on a larger plate.`);
+    }
+  }
+  const make = (n: number): Built | null => build(n, false).b;
+  if (cN > 2) {
+    const b = make(cN - 2);
+    if (b) {
+      // Its height is this design's own choice, so the stack's usual end (often the slope) is not named.
+      const l = b.design.limit;
+      const left = l ? ` ${fmtArea(l.unusedArea)} of the allowed ${fmtArea(env.lowCap.disp)} is not used.` : '';
+      b.design.limit = l ? { ...l, short: 'Two floors lower than C', sentence: `No fewer floors reach design C's ${fmtArea(cd.floorArea)}: this is the most floor area on ${cN - 2} floors, two fewer than C.${left}` } : l;
+      return b;
+    }
+  }
+  return cN > 1
+    ? `No lower building on a larger plate passes every rule here, so design C is the only design offered.`
+    : `Design C already stands on one floor, so no lower building is possible.`;
 }
 
 /**

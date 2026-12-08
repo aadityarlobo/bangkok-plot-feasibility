@@ -26,9 +26,8 @@ function checkScalars(input: EngineInput, out: Problem[]): void {
   const ceilingPct = ZONE_Y10_4.bonusCeiling * 100;
   if (!inRange(input.bonusPct, 0, ceilingPct) || input.bonusPct % ZONE_Y10_4.bonusStepPct !== 0) {
     out.push({ code: 'input-out-of-range', message: `The floor area bonus must be 0 to ${fmt(ceilingPct)}% in steps of ${fmt(ZONE_Y10_4.bonusStepPct)}%.` });
-  } else if (input.bonusPct > 0 && input.bonusRoute === 'none') {
-    out.push({ code: 'bonus-route-missing', message: 'Pick how the floor area bonus is earned: affordable housing, water retention or a green building rating.' });
   }
+  // A bonus with no route is not an error: the result is kept without the bonus (evaluate.ts, DECISIONS 63).
   if (!BUILDING_TYPES[input.buildingType]) out.push({ code: 'input-out-of-range', message: 'Pick a building type.' });
 }
 

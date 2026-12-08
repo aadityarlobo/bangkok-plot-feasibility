@@ -29,7 +29,7 @@ const ROUTES = [
 ] as const satisfies readonly { value: BonusRoute; label: string }[];
 
 const ROUTE_TEXT: Record<BonusRoute, string> = {
-  none: 'Pick how the bonus is earned.',
+  none: 'Not applied yet. How is the bonus earned?',
   affordable: 'Affordable housing in the building.',
   water: 'A rainwater retention tank on the plot.',
   green: 'A certified green building, level 1 to 4.',
@@ -70,7 +70,7 @@ export function BuildingSection({ bonusCondition }: Props) {
           onChange={(v) => set('bonusRoute', v)}
           hint={
             <>
-              {ROUTE_TEXT[inputs.bonusRoute]}
+              {inputs.buildingType === 'office' && inputs.bonusRoute === 'affordable' ? 'Homes for low-income households inside the office building.' : ROUTE_TEXT[inputs.bonusRoute]}
               {bonusCondition ? <> {bonusCondition}</> : null}
             </>
           }

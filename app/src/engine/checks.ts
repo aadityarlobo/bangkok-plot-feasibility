@@ -80,7 +80,11 @@ export function bonusCondition(env: Env, gfaCapNoBonus: number): string {
   const extra = env.plotArea * env.zone.far * (env.input.bonusPct / 100);
   switch (env.input.bonusRoute) {
     case 'affordable':
-      return `Provide at least ${fmtArea(areaUp(extra / BONUS.affordableMultiple))} of affordable housing (extra floor area ${fmtArea(areaR(extra))} / ${BONUS.affordableMultiple}).`;
+      // The plan (clause 52) counts floor area given over to homes for low-income households; an office earns it
+      // only by holding such homes in the building, so the words say so (DECISIONS 65).
+      return env.input.buildingType === 'office'
+        ? `Set aside at least ${fmtArea(areaUp(extra / BONUS.affordableMultiple))} of this office building as homes for low-income households (extra floor area ${fmtArea(areaR(extra))} / ${BONUS.affordableMultiple}).`
+        : `Provide at least ${fmtArea(areaUp(extra / BONUS.affordableMultiple))} of affordable housing (extra floor area ${fmtArea(areaR(extra))} / ${BONUS.affordableMultiple}).`;
     case 'water': {
       const steps = env.input.bonusPct / env.zone.bonusStepPct;
       const volume = (steps * BONUS.waterVolumePerStep * env.plotArea) / BONUS.waterPlotAreaPerVolume;
