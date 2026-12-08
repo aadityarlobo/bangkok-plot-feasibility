@@ -1084,7 +1084,18 @@ button.legend-item:disabled {
 }
 
 .modal::backdrop {
-  background: rgba(0, 0, 0, 0.28);
+  background: rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='dark'] .modal::backdrop {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+/* Centred over everything, the panels included, which the backdrop dims. */
+.modal:modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
 }
 
 .modal-card {
