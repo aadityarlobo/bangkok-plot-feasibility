@@ -438,3 +438,16 @@
   opacity: 0.45;
   cursor: progress;
 }
+
+/* A hint slot that keeps the space of its longest hint: the hint and the hidden reserve share one cell. */
+.hint-slot {
+  display: grid;
+}
+
+.hint-slot > * {
+  grid-area: 1 / 1;
+}
+
+.hint-reserve {
+  visibility: hidden;
+}

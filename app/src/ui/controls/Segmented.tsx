@@ -15,9 +15,11 @@ interface Props<T extends string | number> {
   hint?: ReactNode;
   /** Hide the legend visually (it stays for screen readers). */
   quietLegend?: boolean;
+  /** The longest hint this control can show: its space is kept, so a hint coming or going moves nothing below. */
+  reserve?: ReactNode;
 }
 
-export function Segmented<T extends string | number>({ legend, value, options, onChange, hint, quietLegend }: Props<T>) {
+export function Segmented<T extends string | number>({ legend, value, options, onChange, hint, quietLegend, reserve }: Props<T>) {
   const name = useId();
   return (
     <fieldset className="field">
@@ -30,7 +32,16 @@ export function Segmented<T extends string | number>({ legend, value, options, o
           </label>
         ))}
       </div>
-      {hint ? <p className="field-hint">{hint}</p> : null}
+      {reserve !== undefined ? (
+        <div className="hint-slot">
+          <p className="field-hint hint-reserve" aria-hidden="true">
+            {reserve}
+          </p>
+          {hint ? <p className="field-hint">{hint}</p> : null}
+        </div>
+      ) : hint ? (
+        <p className="field-hint">{hint}</p>
+      ) : null}
     </fieldset>
   );
 }

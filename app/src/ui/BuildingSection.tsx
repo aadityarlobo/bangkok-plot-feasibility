@@ -43,10 +43,13 @@ interface Props {
 export function BuildingSection({ bonusCondition }: Props) {
   const inputs = useCaseStore((s) => s.inputs);
   const set = useCaseStore((s) => s.setSetting);
+  const depthHint = `Floor more than ${fmtM1(inputs.usefulDepth ?? MODEL.usefulDepth[inputs.buildingType])} from an outside wall does not count. Set the depth in Assumptions.`;
   return (
     <section className="section" aria-labelledby="building-heading">
       <div className="section-head">
-        <h2 id="building-heading" className="section-title">Building</h2>
+        <h2 id="building-heading" className="section-title">
+          Building
+        </h2>
       </div>
       <Segmented legend="Building type" value={inputs.buildingType} options={TYPES} onChange={(v) => set('buildingType', v)} />
       <Segmented
@@ -54,25 +57,11 @@ export function BuildingSection({ bonusCondition }: Props) {
         value={inputs.aim}
         options={AIMS(inputs.buildingType === 'office')}
         onChange={(v) => set('aim', v)}
-        hint={inputs.aim === 'sellable' ? `Floor more than ${fmtM1(inputs.usefulDepth ?? MODEL.usefulDepth[inputs.buildingType])} from an outside wall does not count. Set the depth in Assumptions.` : undefined}
+        hint={inputs.aim === 'sellable' ? depthHint : undefined}
+        reserve={depthHint}
       />
-      <NumberField
-        label="Floor-to-floor height"
-        value={inputs.floorHeight}
-        min={2.8}
-        max={4.5}
-        step={0.1}
-        decimals={1}
-        unit="m"
-        required
-        onChange={(v) => v !== null && set('floorHeight', v)}
-      />
-      <Segmented
-        legend="Floor area bonus"
-        value={inputs.bonusPct}
-        options={BONUSES}
-        onChange={(v) => set('bonusPct', v)}
-      />
+      <NumberField label="Floor-to-floor height" value={inputs.floorHeight} min={2.8} max={4.5} step={0.1} decimals={1} unit="m" required onChange={(v) => v !== null && set('floorHeight', v)} />
+      <Segmented legend="Floor area bonus" value={inputs.bonusPct} options={BONUSES} onChange={(v) => set('bonusPct', v)} />
       {inputs.bonusPct > 0 ? (
         <Segmented
           legend="Bonus route"
