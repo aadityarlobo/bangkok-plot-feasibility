@@ -190,7 +190,7 @@
   --space-4: 24px;
   --gap: var(--space-2);
   /* The theme change eases panel colours over this long (the map uses the same). */
-  --theme-ease: 240ms;
+  --theme-ease: 450ms;
   --target: 44px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fast: 0.16s;

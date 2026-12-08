@@ -97,14 +97,14 @@ a {
   }
 }
 
-/* A theme change: the floating panels ease their surface and text colour over --theme-ease (useTheme.ts
-   adds the class for that moment only). Only the panels themselves carry the transition: text that inherits
-   its colour follows it, and small tints inside switch at once. Easing every element inside cost a dropped
-   frame per step on a slow machine; this costs none. The map eases its own colours. */
-.theme-easing :is(.panel, .sheet, .draw-bar, .sources, .map-tools, .map-credit, .modal, .menu-list, .scene-label, .skip-link, .glass) {
-  transition-property: background-color, color, box-shadow;
-  transition-duration: var(--theme-ease);
-  transition-timing-function: ease-in-out;
+/* A theme change: while the root carries data-theme-fading (useTheme.ts, for --theme-ease), every surface,
+   text and border eases to its new colour on the same curve as the map. */
+[data-theme-fading] *,
+[data-theme-fading] *::before,
+[data-theme-fading] *::after {
+  transition-property: background-color, color, border-color, outline-color, box-shadow, fill, stroke !important;
+  transition-duration: var(--theme-ease) !important;
+  transition-timing-function: ease !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

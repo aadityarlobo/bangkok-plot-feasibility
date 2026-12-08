@@ -13,6 +13,7 @@ import type { Theme } from '../state/theme';
 import { mixPalette, readPalette, type ColourToken, type Palette } from './colours';
 import { addBuildingLayers, addGroundLayers, addLabelLayers, LAYER, recolourContext, setBuildingsOpacity, setFlatBuildings, setGhosts } from './contextLayers';
 import { loadBasemaps, mergeStyles, setFade, showTheme, STYLE_URLS, warmUp, type Basemap } from './basemap';
+import { cssEase } from './ease';
 import { bearingFromRoad, linesOutsideCircle, orbitCentre } from './geometry';
 import { makeProjection } from '../data/geo';
 import { roadLabelData, siteGeoJson } from './geojson';
@@ -25,7 +26,9 @@ import { FrontBuildings, type FrontView } from './frontBuildings';
 setWorkerUrl(workerUrl);
 
 /** Length of the theme change, ms (the panels use the same). */
-export const THEME_FADE = 240;
+export const THEME_FADE = 450;
+/** During a theme fade, colours that vary per feature are stepped no more often than this, ms. */
+const PER_FEATURE_STEP = 90;
 /** A fit is redone when the panels or the building's height change this soon after it, ms. */
 const REFIT_WINDOW = 2500;
 const EARTH = 40075016.686;
@@ -194,15 +197,19 @@ export class MapController {
       this.applyPalette(to, 'all');
       return;
     }
-    // Colours that vary per feature (the 3D buildings by height, the floors of a design) make MapLibre
-    // re-read their source, so they are set once, to the new theme, at the start; every other colour and
-    // the 3D lines step with the base map's fade.
-    this.applyPalette(to, 'per-feature');
+    // Every colour steps on CSS's ease curve with the base map's fade and the panels. Colours that vary per
+    // feature (the floors of a design, the plot's edges) make MapLibre re-read their source, so they step
+    // only every PER_FEATURE_STEP ms; the rest step every frame.
     const start = performance.now();
+    let lastPerFeature = start;
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / fade);
-      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      this.applyPalette(t >= 1 ? to : mixPalette(from, to, e), 'uniform');
+      const p = t >= 1 ? to : mixPalette(from, to, cssEase(t));
+      this.applyPalette(p, 'uniform');
+      if (t >= 1 || now - lastPerFeature >= PER_FEATURE_STEP) {
+        lastPerFeature = now;
+        this.applyPalette(p, 'per-feature');
+      }
       if (t < 1) this.tween = requestAnimationFrame(step);
     };
     this.tween = requestAnimationFrame(step);

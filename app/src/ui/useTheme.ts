@@ -1,14 +1,16 @@
-// Applies the theme to the page: the user's choice, or the system setting. A change of theme eases the
-// panel colours over 240 ms (base.css, .theme-easing); with reduced motion it is immediate.
+// Applies the theme to the page: the user's choice, or the system setting. A change of theme marks the root
+// with data-theme-fading for THEME_FADE ms, while every surface, text and border eases (base.css); the map
+// fades over the same time (MapController). With reduced motion it is immediate.
 
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { useCaseStore } from '../state/store';
 import type { Theme } from '../state/theme';
+import { THEME_FADE } from '../scene/MapController';
 
 const DARK = '(prefers-color-scheme: dark)';
 const REDUCED = '(prefers-reduced-motion: reduce)';
-/** A little longer than --theme-ease, so the last frame lands before the easing class goes. */
-const EASE_WINDOW_MS = 320;
+/** How long the root carries data-theme-fading, ms: the length of the fade. */
+const EASE_WINDOW_MS = THEME_FADE;
 
 function subscribe(onChange: () => void): () => void {
   const list = window.matchMedia(DARK);
@@ -17,6 +19,13 @@ function subscribe(onChange: () => void): () => void {
 }
 
 const systemDark = () => window.matchMedia(DARK).matches;
+
+/** Cancels a pending removal of the mark: a timer (positive) or the frame that starts it (negative). */
+function clearMark(id: number | undefined): void {
+  if (id === undefined) return;
+  if (id < 0) cancelAnimationFrame(-id);
+  else window.clearTimeout(id);
+}
 
 /** The theme in effect, kept on the root element as data-theme. */
 export function useTheme(): Theme {
@@ -29,14 +38,18 @@ export function useTheme(): Theme {
     const root = document.documentElement;
     const changing = root.dataset.theme !== undefined && root.dataset.theme !== theme;
     if (changing && !window.matchMedia(REDUCED).matches) {
-      // The class and the new colours land in the same style pass, so the colours ease instead of jumping.
-      root.classList.add('theme-easing');
+      // The mark and the new colours land in the same style pass, so the colours ease instead of jumping.
+      root.setAttribute('data-theme-fading', '');
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => root.classList.remove('theme-easing'), EASE_WINDOW_MS);
+      // The transitions start with the next frame: the mark stays the full fade from then.
+      const frame = requestAnimationFrame(() => {
+        timer.current = window.setTimeout(() => root.removeAttribute('data-theme-fading'), EASE_WINDOW_MS);
+      });
+      timer.current = -frame;
     }
     root.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#f3f2ee');
   }, [theme]);
-  useLayoutEffect(() => () => window.clearTimeout(timer.current), []);
+  useLayoutEffect(() => () => clearMark(timer.current), []);
   return theme;
 }
