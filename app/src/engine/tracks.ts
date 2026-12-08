@@ -418,7 +418,7 @@ export function lowriseTrack(env: Env): TrackBuild {
       const setbacks = lowriseSetbacks(ctx, n, n * fh);
       const footprint = footprintOf(ctx, setbacks, splays);
       const hm = heightModel(ctx, mpolyPoints(footprint).length ? mpolyPoints(footprint) : ctx.ring);
-      const pieces = openPlate(footprint);
+      const pieces = openPlate(footprint, MODEL.openingRadiusLowrise);
       entry = { setbacks, key, footprint, pieces, hm, stack: buildStack(pieces, hm, fh, env.input.roofAllowance, MODEL.minPlateLowrise, nMax) };
       cache.set(key, entry);
     }
@@ -525,7 +525,11 @@ function lowWide(env: Env, c: Built, cN: number, nMax: number, entryOf: (n: numb
   if (cN > 2) {
     const b = make(cN - 2);
     if (b) {
-      return relimit(b, `Two floors lower than C`, `No fewer floors reach design C's ${fmtArea(cd.floorArea)}: this is the most floor area on ${cN - 2} floors, two fewer than C.`);
+      // Its height is this design's own choice, so the stack's usual end (often the slope) is not named.
+      const l = b.design.limit;
+      const left = l ? ` ${fmtArea(l.unusedArea)} of the allowed ${fmtArea(env.lowCap.disp)} is not used.` : '';
+      b.design.limit = l ? { ...l, short: 'Two floors lower than C', sentence: `No fewer floors reach design C's ${fmtArea(cd.floorArea)}: this is the most floor area on ${cN - 2} floors, two fewer than C.${left}` } : l;
+      return b;
     }
   }
   return cN > 1

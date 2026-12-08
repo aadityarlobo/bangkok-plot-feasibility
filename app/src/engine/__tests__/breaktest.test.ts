@@ -169,13 +169,16 @@ describe('defect 4: pushes', () => {
   });
 });
 
-describe('defect 6: plates exactly 8 m wide survive the clean-up', () => {
+describe('defect 6: plates exactly 8 m wide survive the clean-up (low-rise parts may now be 4 m wide)', () => {
   it('14.00 m and 14.01 m wide plots give the same number of floors', () => {
     const c = (w: number): Design => get(evaluate(makeInput(rect(w, 80), [road(10), neighbour(), neighbour(), neighbour()]), SITE), 'C');
     expect(c(14).floorsCount).toBe(7);
     expect(c(14.01).floorsCount).toBe(7);
     expect(c(14).floors.every((f) => f.area === 192)).toBe(true);
-    expect(c(13.99).floorsCount).toBeLessThan(7);
+    // Since DECISIONS 62 low-rise parts may be 4 m wide, so a 7.99 m plate is no longer removed: 7 floors of 191 sq m.
+    // The 8 m boundary still holds for the tower (review.test.ts, the 5 m arm).
+    expect(c(13.99).floorsCount).toBe(7);
+    expect(c(13.99).floors.every((f) => f.area === 191)).toBe(true);
   });
 });
 

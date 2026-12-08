@@ -36,3 +36,15 @@ describe('a second design is offered when only one would be (DECISIONS 61)', () 
     expect(r.designs.map((d) => d.name)).toEqual(['Full block', 'Straight tower', 'Low-rise', 'Open low-rise']);
   });
 });
+
+describe('low-rise floors may have parts 4 m wide (DECISIONS 62)', () => {
+  it('the L-shaped 451.2 sq m plot gets 7 floors, 1,474 sq m, not 2 floors and 594 sq m', () => {
+    const r = fromLink(L_PLOT);
+    expect(r.plot?.area).toBe(451.2);
+    const c = design(r, 'C');
+    // 5 x 217 + 213 + 176 = 1,474 sq m; 7 x 3.2 = 22.4 m, under the 23 m low-rise height.
+    expect([c.floorsCount, c.floorArea, c.floors.map((f) => f.area)]).toEqual([7, 1474, [217, 217, 217, 217, 217, 213, 176]]);
+    expect(c.limit?.short).toBe('Stops below the 23 m low-rise height');
+    expect(c.checklist.every((row) => row.pass !== false)).toBe(true);
+  });
+});

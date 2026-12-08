@@ -231,7 +231,7 @@ Local flat projection using the WGS84 ellipsoid's two radii of curvature at the 
    - Waterway edge: 3 m if the waterway is under 10 m wide, 6 m if 10 m or more.
    - Corner splay: where two roads 3 to 8 m wide meet at under 135 degrees, cut a 4 m by 4 m chamfer.
 3. Setback strips are edge buffers with the chain's end segments extended, so a round buffer end never leaves extra room where a wide setback meets a narrow one.
-4. Every plate is opened (inset 4 m, then grown 4 m) so no part is narrower than 8 m. Pieces under 1 sq m are dropped. The piece used is chosen at ground and followed upward. Minimum plate: 300 sq m on the tower track, 80 sq m on the low-rise track.
+4. Every plate is opened (inset 4 m, then grown 4 m) so no part is narrower than 8 m. On the low-rise track the radius is 2 m, so no part is narrower than 4 m (amended 8 Dec, DECISIONS 62: an assumption, not law). Pieces under 1 sq m are dropped. The piece used is chosen at ground and followed upward. Minimum plate: 300 sq m on the tower track, 80 sq m on the low-rise track.
 5. Coordinates are snapped to 1 mm before clipping. If the clipping library throws, the last good result stays with a note.
 
 **F. Open space, planting and the fire lane**

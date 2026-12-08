@@ -12,7 +12,7 @@ import type { Cap, Env } from './env';
 import { areaHalfPlane, bboxOf, clipConvex, clipRingHalfPlane, convexHull, dot, interiorPoint, isConvexPoly, leftNormal, mul, pointInPoly, polyArea, ringPerimeter, ringSignedArea, add, sub } from './geom';
 import type { MPoly, Poly, Pt, Ring } from './geom';
 import { classify, facade, laneHullArea, requiredOpen } from './measure';
-import { followPiece, largestPiece, openPlate } from './morph';
+import { followPiece, largestPiece, openingRadiusFor, openPlate } from './morph';
 import { areaR, areaUp, fmtInt, fmtM1, fmtPct, h1 } from './round';
 import { litArea, shrunkBelow, usableOf } from './sellable';
 
@@ -236,7 +236,7 @@ function noPlateReason(rules: SearchRule[], noPlate: (only: ReadonlySet<SearchRu
 const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Plain words for a plate that the clean-up (no part under 8 m wide) leaves under the minimum. */
-const cleanedAway = (minPlate: number): string => `Trimmed to meet the rules, the plate keeps less than ${fmtInt(minPlate)} sq m in parts at least ${2 * MODEL.openingRadius} m wide.`;
+const cleanedAway = (minPlate: number): string => `Trimmed to meet the rules, the plate keeps less than ${fmtInt(minPlate)} sq m in parts at least ${2 * openingRadiusFor(minPlate)} m wide.`;
 
 interface Trim {
   t: number;
@@ -320,7 +320,7 @@ function cleanStack(plates: (Poly | null)[], minPlate: number): Poly[] {
   const memo = new Map<Poly, MPoly>();
   for (const p of plates) {
     if (!p) break;
-    const opened = memo.get(p) ?? openPlate([p]);
+    const opened = memo.get(p) ?? openPlate([p], openingRadiusFor(minPlate));
     memo.set(p, opened);
     const prev = out[out.length - 1];
     let piece = prev ? followPiece(opened, prev) : largestPiece(opened);

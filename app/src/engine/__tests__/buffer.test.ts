@@ -52,6 +52,25 @@ describe('buffers', () => {
     }
   });
 
+  it('the low-rise opening (DECISIONS 62) keeps a 6 m tongue and removes a 3.9 m one', () => {
+    const tongue = (w: number): Pt[][] => [
+      [
+        [0, 0],
+        [30, 0],
+        [30, 30],
+        [15 + w / 2, 30],
+        [15 + w / 2, 50],
+        [15 - w / 2, 50],
+        [15 - w / 2, 30],
+        [0, 30],
+      ],
+    ];
+    // 900 sq m square plus a 6 x 20 = 120 sq m tongue, kept whole.
+    expect(Math.abs(mpolyArea(openPlate([tongue(6)], 2)) - 1020)).toBeLessThan(1);
+    // A 3.9 x 20 tongue is narrower than 4 m and goes; the square stays.
+    expect(Math.abs(mpolyArea(openPlate([tongue(3.9)], 2)) - 900)).toBeLessThan(10);
+  });
+
   it('opening removes parts narrower than 8 m and keeps square corners', () => {
     // A 30 x 30 square with a 6 m wide, 20 m long tongue.
     const shape: Pt[][] = [

@@ -34,8 +34,8 @@ export function erode(p: Poly, r: number): MPoly {
  * 14.00 m plot less two 3 m setbacks) survives the clean-up: the rule forbids parts narrower than 8 m, and
  * setbacks, snapping and the projection each leave sub-millimetre noise on an exact 8 m width.
  */
-function openPiece(p: Poly): MPoly {
-  const r = MODEL.openingRadius - MODEL.geometryTolerance;
+function openPiece(p: Poly, radius: number): MPoly {
+  const r = radius - MODEL.geometryTolerance;
   if (isConvexPoly(p)) return erodeConvex(p[0], r).length ? [p] : [];
   const s = simplify(p);
   const e = dropSmall(pcDifference([s], erodeParts(s, r)));
@@ -44,9 +44,12 @@ function openPiece(p: Poly): MPoly {
   return dropSmall(pcIntersect(grown, [p]));
 }
 
-export function openPlate(m: MPoly): MPoly {
-  return dropSmall(dropSmall(m).flatMap(openPiece));
+export function openPlate(m: MPoly, radius: number = MODEL.openingRadius): MPoly {
+  return dropSmall(dropSmall(m).flatMap((p) => openPiece(p, radius)));
 }
+
+/** The opening radius for a track, told apart by its minimum plate: low-rise parts may be 4 m wide, tower parts 8 m. */
+export const openingRadiusFor = (minPlate: number): number => (minPlate === MODEL.minPlateLowrise ? MODEL.openingRadiusLowrise : MODEL.openingRadius);
 
 export function largestPiece(m: MPoly): Poly | null {
   let best: Poly | null = null;
