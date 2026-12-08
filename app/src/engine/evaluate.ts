@@ -216,7 +216,8 @@ export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
   }
   if (problems.length) return invalid(input, problems);
   try {
-    const env = buildEnv(input, site);
+    // A bonus is applied only once its route is chosen; until then the result stands without it (DECISIONS 63).
+    const env = buildEnv(input.bonusPct > 0 && input.bonusRoute === 'none' ? { ...input, bonusPct: 0 } : input, site);
     const low0 = lowriseTrack(env);
     const tower0 = settleSmallTowers(env, towerTrack(env), low0);
     const offered = (t: TrackBuild): boolean => t.allowed && t.designs.some((d) => d.available && d.valid);

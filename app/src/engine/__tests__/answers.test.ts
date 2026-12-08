@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate } from '../evaluate';
 import type { Design, EngineResult } from '../types';
-import { caseFromLink, engineInput, SITE_DATA } from './sweep/site';
+import { caseFromLink, engineInput, EXAMPLE_LINK, SITE_DATA } from './sweep/site';
 
 const T = '&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
 /** 3,162.9 sq m on a 6 m soi: no tower, and D would be the same building as C. */
@@ -46,5 +46,23 @@ describe('low-rise floors may have parts 4 m wide (DECISIONS 62)', () => {
     expect([c.floorsCount, c.floorArea, c.floors.map((f) => f.area)]).toEqual([7, 1474, [217, 217, 217, 217, 217, 213, 176]]);
     expect(c.limit?.short).toBe('Stops below the 23 m low-rise height');
     expect(c.checklist.every((row) => row.pass !== false)).toBe(true);
+  });
+});
+
+describe('a bonus with no route keeps the result without it (DECISIONS 63)', () => {
+  const ex = (pct: 0 | 20, route: 'none' | 'water') => evaluate(engineInput({ ...caseFromLink(EXAMPLE_LINK), bonusPct: pct, bonusRoute: route }), SITE_DATA);
+  it('20% with no route gives the result with no bonus: cap 14,028 sq m, A 13,320 sq m on 21 floors', () => {
+    const r = ex(20, 'none');
+    expect(r.status).toBe('ok');
+    expect(r.bonus).toBeNull();
+    expect(r.tracks?.tower.cap).toBe(14028);
+    const a = design(r, 'A');
+    expect([a.floorArea, a.floorsCount, a.height.roofDeck]).toEqual([13320, 21, 67.2]);
+    expect(JSON.stringify(r.designs)).toBe(JSON.stringify(ex(0, 'none').designs));
+  });
+  it('the bonus applies once a route is chosen: cap 14,028 x 1.2 = 16,834 sq m', () => {
+    const r = ex(20, 'water');
+    expect(r.tracks?.tower.cap).toBe(16834);
+    expect(r.bonus?.pct).toBe(20);
   });
 });
