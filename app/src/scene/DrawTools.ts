@@ -67,6 +67,9 @@ export class DrawTools {
   /** Measure labels; `away` is a point on the shape's inside: the label sits just outside, clear of the line. */
   private readonly labels: { el: HTMLDivElement; at: LngLat | null; away: LngLat | null }[];
   private readonly cross: HTMLDivElement;
+  /** The faint suggested fourth corner, corner by corner. */
+  private readonly suggest: HTMLDivElement;
+  private suggestAt: LngLat | null = null;
   private road: RoadState = { step: 'start' };
   /** The building under the pointer in "From a building", or -1. */
   private hoverBuilding = -1;
@@ -94,6 +97,7 @@ export class DrawTools {
     this.tag = this.el('scene-label snap-tag');
     this.labels = [0, 1, 2].map(() => ({ el: this.el('scene-label draw-measure'), at: null, away: null }));
     this.cross = this.el('draw-cross');
+    this.suggest = this.el('snap-suggest');
     map.getContainer().appendChild(layer);
     const place = () => this.place();
     map.on('move', place);
@@ -133,6 +137,7 @@ export class DrawTools {
       el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
     };
     put(this.mark, this.markAt);
+    put(this.suggest, this.suggestAt);
     for (const l of this.labels) {
       put(l.el, l.at);
       if (!l.at || !l.away) continue;
@@ -169,6 +174,13 @@ export class DrawTools {
     const p = this.map.project(at);
     this.showSnap(at, label, { x: p.x, y: p.y }, kind);
     this.tagTimer = window.setTimeout(() => this.showSnap(null, null, null), TAP_LABEL_MS);
+  }
+
+  /** Shows the suggested fourth corner faintly; null hides it. */
+  setSuggest(at: LngLat | null): void {
+    if (at === this.suggestAt || (at && this.suggestAt && at[0] === this.suggestAt[0] && at[1] === this.suggestAt[1])) return;
+    this.suggestAt = at;
+    this.place();
   }
 
   hideSnap(): void {

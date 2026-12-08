@@ -621,3 +621,35 @@
 .map-compass-needle {
   display: inline-flex;
 }
+
+/* Corner by corner: the suggested fourth corner, faint, and the first corner as a large Close target. */
+.snap-suggest {
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  border: 2px dashed var(--ink);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.map-handle.is-closer {
+  width: 64px;
+  height: 64px;
+  position: relative;
+}
+
+.map-handle.is-closer::after {
+  content: 'Close';
+  position: absolute;
+  top: calc(50% + 14px);
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--map-label-halo);
+  font: 600 12px/1.4 var(--font);
+  pointer-events: none;
+  white-space: nowrap;
+}

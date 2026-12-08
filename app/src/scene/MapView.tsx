@@ -22,7 +22,8 @@ import { buildingsOnPlot, crossingBuildings } from './ghosts';
 import { MapController, type Padding } from './MapController';
 import { PLOT_LAYER, type PlotView } from './plotLayers';
 import { PlotHandles } from './PlotHandles';
-import { DrawTools, type DrawPreview } from './DrawTools';
+import { DrawTools, metresPerPixel, type DrawPreview } from './DrawTools';
+import { fourthCorner, pickDraftSnap } from './cornerSnap';
 import { placeAction } from './handlePick';
 import { DeedPlacer } from '../deed/DeedPlacer';
 import { COVER_FADE_MS, whenFirstFrame } from './firstFrame';
@@ -214,6 +215,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     };
 
     const unsubscribe = useCaseStore.subscribe((s, prev) => {
+      if (s.draft !== prev.draft) tools.setSuggest(s.drawing && s.drawWay === 'corners' ? fourthCorner(s.draft.map((c) => c.at)) : null);
       if (s.inputs !== prev.inputs || s.draft !== prev.draft || s.drawing !== prev.drawing || s.selectedEdge !== prev.selectedEdge || s.selectedCorner !== prev.selectedCorner || s.site !== prev.site) {
         draw();
       }
@@ -224,7 +226,11 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         // A new way, or the end of drawing: nothing half-pulled stays on the map.
         tools.resetRoad();
         tools.hideSnap();
+        tools.setSuggest(null);
         placer.reset();
+        // Corner by corner, a double press closes the outline instead of zooming.
+        if (s.drawing && s.drawWay === 'corners') map.doubleClickZoom.disable();
+        else map.doubleClickZoom.enable();
         if (preview) {
           preview = null;
           draw();
@@ -261,21 +267,23 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     const placeCorner = (raw: LngLat, alt: boolean, touch: boolean) => {
       const s = store();
       if (map.getZoom() < DRAW_MIN_ZOOM) return;
-      const hit = tools.snapCorner(raw, { ring: s.draft.map((c) => c.at) }, alt);
-      if (hit && hit.kind === 'plot-corner' && s.draft.length >= 3 && hit.at[0] === s.draft[0].at[0] && hit.at[1] === s.draft[0].at[1]) {
+      const ring = s.draft.map((c) => c.at);
+      const hit = tools.snapCorner(raw, { ring }, alt);
+      const pick = pickDraftSnap(raw, ring, hit, metresPerPixel(map), alt || !s.snapOn, !!hit && isRoadKind(hit));
+      if (pick.kind === 'close' || (hit && hit.kind === 'plot-corner' && ring.length >= 3 && hit.at[0] === ring[0][0] && hit.at[1] === ring[0][1])) {
         s.finishDrawing();
         return;
       }
       // A press on (or snapped onto) a placed corner adds nothing and never closes the outline early.
-      const action = placeAction(hit ? hit.at : raw, s.draft.map((c) => c.at), MERGE_DISTANCE_M);
+      const action = placeAction(pick.at, ring, MERGE_DISTANCE_M);
       if (action !== 'add') {
         if (action === 'close') s.finishDrawing();
         else placeHint(PLACE_HINT);
         return;
       }
       placeHint(null);
-      s.addCorner(hit ? hit.at : raw);
-      if (hit && touch) tools.flashSnap(hit.at, hit.label, isRoadKind(hit) ? 'road' : 'other');
+      s.addCorner(pick.at);
+      if (pick.kind !== 'free' && touch) tools.flashSnap(pick.at, pick.label, pick.road ? 'road' : 'other');
     };
 
     const onClick = (e: MapMouseEvent) => {
@@ -299,9 +307,15 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         const t0 = performance.now();
         const raw: LngLat = [e.lngLat.lng, e.lngLat.lat];
         if (s.drawWay === 'corners') {
-          const hit = map.getZoom() >= DRAW_MIN_ZOOM ? tools.snapCorner(raw, { ring: s.draft.map((c) => c.at) }, e.originalEvent.altKey) : null;
-          pointer = hit ? hit.at : raw;
-          tools.showSnap(hit ? hit.at : null, hit ? hit.label : null, hit ? { x: e.point.x, y: e.point.y } : null, hit && isRoadKind(hit) ? 'road' : 'other');
+          const ring = s.draft.map((c) => c.at);
+          const alt = e.originalEvent.altKey;
+          const near = map.getZoom() >= DRAW_MIN_ZOOM;
+          const hit = near ? tools.snapCorner(raw, { ring }, alt) : null;
+          // Always say in words what the pointer snaps to, a free point included.
+          const pick = near ? pickDraftSnap(raw, ring, hit, metresPerPixel(map), alt || !s.snapOn, !!hit && isRoadKind(hit)) : null;
+          pointer = pick ? pick.at : raw;
+          tools.setSuggest(near ? fourthCorner(ring) : null);
+          tools.showSnap(pick && pick.kind !== 'free' ? pick.at : null, pick ? pick.label : null, pick ? { x: e.point.x, y: e.point.y } : null, pick?.road ? 'road' : 'other');
           ctl.setPlot(plotView(s, pointer, preview));
           tools.lastMoveMs = performance.now() - t0;
         } else if (s.drawWay === 'building') tools.buildingMove(raw);
@@ -337,7 +351,15 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       const space = e.key === ' ';
       const enter = e.key === 'Enter';
       if (!space && !enter) return;
-      if (enter && s.drawWay === 'corners') return;
+      if (enter && s.drawWay === 'corners') {
+        // Enter closes an outline of three or more corners.
+        if (s.draft.length >= 3) {
+          e.preventDefault();
+          e.stopPropagation();
+          s.finishDrawing();
+        }
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       const { raw, pt } = crossPoint();
@@ -368,7 +390,15 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     };
     map.on('zoom', onZoom);
     onZoom();
+    const onDouble = (e: MapMouseEvent) => {
+      const s = store();
+      if (!s.drawing || s.drawWay !== 'corners') return;
+      e.preventDefault();
+      // The first press of the two placed the last corner.
+      if (s.draft.length >= 3) s.finishDrawing();
+    };
     map.on('click', onClick);
+    map.on('dblclick', onDouble);
     map.on('mousemove', onMove);
     map.on('mouseout', onOut);
 
@@ -381,6 +411,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       window.clearTimeout(coverTimer);
       unsubscribe();
       unsubCross();
+      map.off('dblclick', onDouble);
       container.removeEventListener('keydown', onKey, { capture: true });
       map.off('moveend', onKeyMove);
       window.clearTimeout(hintTimer);
