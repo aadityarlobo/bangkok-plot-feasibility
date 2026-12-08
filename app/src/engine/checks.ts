@@ -481,3 +481,25 @@ export function unavailable(env: Env, id: DesignId, name: string, track: TrackId
   const d = finishDesign(env, { id, name, track, floors: [], podiumFloors: 0, stop: null, hm, reasons, notes: [], pushed: null });
   return { ...d, available: false, valid: false, checklist: [] };
 }
+
+/**
+ * The limit of a design chosen under "Most sellable area" over the design with the most floor area: what it sells
+ * against that design, and why more floor area would not sell more.
+ */
+export function aimLimit(env: Env, d: Design, most: Design, cap: Cap): Limit {
+  const word = d.saleableWord;
+  const floors = (k: number): string => `${k} floor${k === 1 ? '' : 's'}`;
+  const unusedArea = Math.max(0, cap.disp - d.floorArea);
+  const why =
+    d.usable.capCut < most.usable.capCut
+      ? ` More of each floor lies within ${fmtM1(env.usefulDepth)} of an outside wall.`
+      : d.usable.parkingArea < most.usable.parkingArea
+        ? ' Less of its floor area goes to parking.'
+        : '';
+  const head =
+    d.saleableArea > most.saleableArea
+      ? `Chosen for the most ${word} area: ${fmtArea(d.saleableArea)} on ${floors(d.floorsCount)}, against ${fmtArea(most.saleableArea)} for the design with the most floor area (${fmtArea(most.floorArea)} on ${floors(most.floorsCount)}).${why}`
+      : `Chosen for the most ${word} area: the same ${fmtArea(d.saleableArea)} as the design with the most floor area, on ${floors(d.floorsCount)} instead of ${most.floorsCount}.`;
+  const tail = unusedArea > 0 ? ` ${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} is left unbuilt.` : ` It reaches the ${fmtArea(cap.disp)} limit.`;
+  return { kind: 'aim', ruleId: '', sentence: head + tail, short: `Most ${word} area`, unusedArea };
+}

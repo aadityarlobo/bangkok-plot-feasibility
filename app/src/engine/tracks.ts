@@ -1,10 +1,10 @@
 // The two tracks (SPEC 4, 15.C, 15.E) and their designs.
 
 import { MODEL, RULES } from '../rules';
-import { finishDesign, unavailable } from './checks';
-import type { Env } from './env';
-import { fillDraft, slimDraft } from './design';
-import type { FillOpts, Prepared, StackEnd, Stop } from './design';
+import { aimLimit, finishDesign, unavailable } from './checks';
+import type { Cap, Env } from './env';
+import { aimCut, aimFill, fillDraft, mayBeat, slimAim, slimDraft } from './design';
+import type { AimCut, FillOpts, LevelTrims, Prepared, StackEnd, Stop } from './design';
 import { mpolyArea, mpolyPoints } from './geom';
 import type { MPoly, Poly } from './geom';
 import { heightModel } from './height';
@@ -45,6 +45,73 @@ interface Built {
   design: Design;
   floors: Poly[];
   stop: Stop | null;
+}
+
+/** Under "Most sellable area", at most this many of the best estimated alternatives are built exactly and checked. */
+const AIM_BUILDS = 2;
+/** The cut search's grid (design.ts AIM_GRID), for the nudge size. */
+const AIM_GRID_STEPS = 24;
+
+/** An estimate worth building against a built design (see design.ts mayBeat). */
+const worth = (c: AimCut, d: Design): boolean => mayBeat(c, { sellable: d.saleableArea, floors: d.floorsCount });
+
+/** Under "Most sellable area": x sells more than y, or as much on fewer floors. */
+function sellsMore(x: Design, y: Design): boolean {
+  return x.saleableArea > y.saleableArea || (x.saleableArea === y.saleableArea && x.floorsCount < y.floorsCount);
+}
+
+/**
+ * Under "Most sellable area": the offered design that sells most (equal: fewer floors), among the design with the
+ * most floor area (index 0) and the alternatives. The design with the most floor area stays, unchanged, unless one
+ * strictly beats it; a winner says in its limit what it was chosen over. Returns the index chosen.
+ */
+function chooseAim(env: Env, cap: Cap, built: Built[]): number {
+  let k = 0;
+  built.forEach((b, i) => {
+    if (i > 0 && b.design.valid && (!built[k].design.valid || sellsMore(b.design, built[k].design))) k = i;
+  });
+  if (k === 0 || !built[0].design.valid) return k;
+  const win = built[k];
+  win.design.limit = aimLimit(env, win.design, built[0].design, cap);
+  if (win.stop) win.stop = { ...win.stop, aim: true };
+  return k;
+}
+
+/** Nudges tried, each a quarter of a search grid step deeper, when a built fill sells less than its estimate. */
+const AIM_NUDGES = 3;
+
+/**
+ * A fill built at a cut chosen for sellable area can land a sq m or two short of its estimate (each floor is
+ * rounded, and the clean-up trims the plate): the cut is then moved a little deeper, never past the cut that passes.
+ */
+function nudged<T extends { built: Built }>(est: AimCut, lo: number, hi: number, make: (t: number) => T): T {
+  const step = (hi - lo) / (AIM_GRID_STEPS * 4);
+  let best: T | null = null;
+  for (let k = 0; k <= AIM_NUDGES; k++) {
+    const t = Math.min(hi, est.t + k * step);
+    const got = make(t);
+    if (!best || (got.built.design.valid && (!best.built.design.valid || sellsMore(got.built.design, best.built.design)))) best = got;
+    // Only a shortfall the size of the rounding is worth a deeper cut; a larger one is the estimate's own error.
+    const short = est.sellable - best.built.design.saleableArea;
+    if (!best.built.design.valid || short <= 0 || short > 2 * est.floors || t >= hi) break;
+  }
+  return best!;
+}
+
+/**
+ * Build alternatives in order of their estimate (best first) until none left could beat the best built so far,
+ * then choose. Index 0 is the design with the most floor area, already built.
+ */
+function buildAim<T extends { built: Built }>(env: Env, cap: Cap, today: T, cands: { est: AimCut; make: () => T }[]): T {
+  const all: T[] = [today];
+  let best = today.built.design;
+  for (const c of cands.slice(0, AIM_BUILDS)) {
+    if (best.valid && !worth(c.est, best)) break;
+    const t = c.make();
+    all.push(t);
+    if (t.built.design.valid && (!best.valid || sellsMore(t.built.design, best))) best = t.built.design;
+  }
+  return all[chooseAim(env, cap, all.map((x) => x.built))];
 }
 
 /** Further cuts tried, as shares of the remaining plate depth, when the small nudges do not pass. */
@@ -119,8 +186,24 @@ export function towerTrack(env: Env): TrackBuild {
   }
   const slices = stack.levels.map((l) => l.chosen);
   const cap = env.towerCap;
-  const a = buildDesign(env, 'A', 'Full block', 'tower', hm, fillDraft(env, slices, cap, MODEL.minPlateTower, { end: 'slope', rule: 'B-HEIGHT' }));
-  const b = buildDesign(env, 'B', 'Straight tower', 'tower', hm, slimDraft(env, slices, cap, MODEL.minPlateTower));
+  const prepA = fillDraft(env, slices, cap, MODEL.minPlateTower, { end: 'slope', rule: 'B-HEIGHT' });
+  let a = buildDesign(env, 'A', 'Full block', 'tower', hm, prepA);
+  const trims: LevelTrims = new Map();
+  let b = buildDesign(env, 'B', 'Straight tower', 'tower', hm, slimDraft(env, slices, cap, MODEL.minPlateTower, trims));
+  if (env.aim === 'sellable') {
+    // A has the largest plates on the fewest floors, so with nothing over the lit cap nothing can sell more.
+    if (typeof prepA !== 'string' && prepA.range && a.design.valid && a.design.usable.capCut > 0) {
+      const cut = aimCut(env, slices, cap, MODEL.minPlateTower, prepA.range[0], prepA.t);
+      if (cut && cut.t < prepA.t - MODEL.checkTolerance && worth(cut, a.design)) {
+        const lo = prepA.range[0];
+        a = buildAim(env, cap, { built: a }, [{ est: cut, make: () => nudged(cut, lo, prepA.t, (t) => ({ built: buildDesign(env, 'A', 'Full block', 'tower', hm, aimFill(env, slices, cap, MODEL.minPlateTower, { end: 'slope', rule: 'B-HEIGHT' }, t)) })) }]).built;
+      }
+    }
+    if (b.design.valid) {
+      const cands = slimAim(env, slices, cap, MODEL.minPlateTower, AIM_BUILDS, { sellable: b.design.saleableArea, floors: b.design.floorsCount }, trims);
+      b = buildAim(env, cap, { built: b }, cands.map((c) => ({ est: c, make: () => ({ built: buildDesign(env, 'B', 'Straight tower', 'tower', hm, c.prepared) }) }))).built;
+    }
+  }
   if (b.design.available && a.design.available && sameFloors(a.floors, b.floors)) b.design.notes.push('Same as A on this plot: the height slope never narrows the plate before the cap.');
   return { ...base, allowed: true, footprint, pieces, hm, stack, fill: a.floors, designs: [a.design, b.design], stops: [a.stop, b.stop] };
 }
@@ -163,6 +246,8 @@ interface LowSearch {
   preps: Map<number, Prepared>;
   /** Why no candidate was found, when none was. */
   why: () => string | null;
+  /** The usual fill for n floors (the deepest cut that passes), or why there is none; null when n is not searched. */
+  prepOf: (n: number) => { prep: Prepared | string; entry: LowEntry } | null;
 }
 
 /**
@@ -233,7 +318,13 @@ function lowSearch(env: Env, nMax: number, entryOf: (n: number) => LowEntry, opt
     }
     yield top;
   }
-  return { ranked: { [Symbol.iterator]: ranked }, preps, why };
+  const prepOf = (n: number): { prep: Prepared | string; entry: LowEntry } | null => {
+    if (!allow(n)) return null;
+    const entry = entryOf(n);
+    if (entry.stack.levels.length < n) return null;
+    return { prep: prepFor(n, entry, { end: 'slope', rule: 'B-HEIGHT' }), entry };
+  };
+  return { ranked: { [Symbol.iterator]: ranked }, preps, why, prepOf };
 }
 
 /** Name what ends a stack of n floors, once n is chosen (read when the design's limit is written). */
@@ -264,6 +355,41 @@ function buildFirst(env: Env, id: DesignId, name: string, search: LowSearch, nMa
     if (!pick.spread) first = first ?? { built, pick };
   }
   return first;
+}
+
+/**
+ * C and D under "Most sellable area": for every floor count, the cut whose fill sells the most (estimated), the
+ * best few built exactly, and the winner against the design with the most floor area (equal: fewer floors).
+ */
+function aimLow(env: Env, id: DesignId, name: string, search: LowSearch, nMax: number, keyOf: (n: number) => string, today: { built: Built; pick: LowPick }, keep?: FillOpts['keep']): { built: Built; pick: LowPick } {
+  const min = MODEL.minPlateLowrise;
+  const cands: { cut: AimCut; n: number; entry: LowEntry; lo: number; hi: number }[] = [];
+  for (let n = 1; n <= nMax; n++) {
+    const got = search.prepOf(n);
+    if (!got || typeof got.prep === 'string' || !got.prep.range) continue;
+    const slices = got.entry.stack.levels.slice(0, n).map((l) => l.chosen);
+    const cut = aimCut(env, slices, env.lowCap, min, got.prep.range[0], got.prep.t);
+    if (cut && worth(cut, today.built.design)) cands.push({ cut, n, entry: got.entry, lo: got.prep.range[0], hi: got.prep.t });
+  }
+  cands.sort((x, y) => y.cut.sellable - x.cut.sellable || x.cut.floors - y.cut.floors || y.cut.t - x.cut.t);
+  return buildAim(
+    env,
+    env.lowCap,
+    today,
+    cands.map((c) => ({
+      est: c.cut,
+      make: () => {
+        const slices = c.entry.stack.levels.slice(0, c.n).map((l) => l.chosen);
+        return nudged(c.cut, c.lo, c.hi, (t) => {
+          const end: StackEnd = { end: 'slope', rule: 'B-HEIGHT' };
+          const prep = aimFill(env, slices, env.lowCap, min, end, t, keep);
+          const pick: LowPick = { n: c.n, gfa: prep.gfa, prep, end, entry: c.entry, spread: false };
+          settleEnd(env, pick, nMax, keyOf);
+          return { built: buildDesign(env, id, name, 'lowrise', c.entry.hm, prep), pick };
+        });
+      },
+    })),
+  );
 }
 
 /** D keeps this much open ground: 10% of the plot more than the rules ask, and never less than 40% of the plot. */
@@ -297,7 +423,8 @@ export function lowriseTrack(env: Env): TrackBuild {
     return entry;
   };
   const cSearch = lowSearch(env, nMax, entryOf, () => ({}), (n, e) => upperGfa(e.stack, n, env.lowCap.disp));
-  const cPick = buildFirst(env, 'C', 'Low-rise', cSearch, nMax, keyOf);
+  const cFirst = buildFirst(env, 'C', 'Low-rise', cSearch, nMax, keyOf);
+  const cPick = cFirst && env.aim === 'sellable' && cFirst.built.design.valid ? aimLow(env, 'C', 'Low-rise', cSearch, nMax, keyOf, cFirst) : cFirst;
   if (!cPick) {
     const sb = lowriseSetbacks(ctx, 1, fh);
     const hm = heightModel(ctx, ctx.ring);
@@ -356,7 +483,8 @@ function openDesign(env: Env, c: Built, cPick: LowPick, cSearch: LowSearch, nMax
   // Floor counts whose setbacks are those of C or wider, so D stays inside the allowed space drawn for C.
   const allow = (n: number): boolean => n > cPick.n || keyOf(n) === cPick.entry.key;
   const search = lowSearch(env, nMax, entryOf, (n) => ({ keep, hi: cSearch.preps.get(n)?.t }), upper, allow);
-  const pick = buildFirst(env, 'D', name, search, nMax, keyOf);
+  const first = buildFirst(env, 'D', name, search, nMax, keyOf);
+  const pick = first && env.aim === 'sellable' && first.built.design.valid ? aimLow(env, 'D', name, search, nMax, keyOf, first, keep) : first;
   if (!pick) return { design: unavailable(env, 'D', name, 'lowrise', [search.why() ?? `Keeping at least ${fmtArea(areaUp(keep(0, 0)))} open leaves no floor plate of the minimum size.`], hm), floors: [], stop: null };
   const dd = pick.built.design;
   if (dd.valid && dd.floorArea === cd.floorArea && dd.groundCoverage === cd.groundCoverage) {
