@@ -24,7 +24,17 @@ afterEach(() => {
 /** The note as static markup writes it (the apostrophe is escaped). */
 const NOTE_HTML = SPEECH_NOTE.replace(/'/g, '&#x27;');
 
-const bar = () => renderToStaticMarkup(createElement(AssistBar, { bundle: null, layout: 'wide', theme: 'light', sheetFull: false }));
+// The bar opens from its round button; the note is read in the open bar.
+const bar = (initialOpen = true) => renderToStaticMarkup(createElement(AssistBar, { bundle: null, layout: 'wide', theme: 'light', sheetFull: false, initialOpen }));
+
+describe('the folded bar', () => {
+  it('is one round button that opens the bar, named with its key', () => {
+    const html = bar(false);
+    expect(html).toContain('class="assist-fab glass"');
+    expect(html).toContain('aria-label="Say or type a change (/)"');
+    expect(html).not.toContain('assist-input');
+  });
+});
 
 describe('the note by the microphone', () => {
   it('says plainly where speech goes in Chrome', () => {

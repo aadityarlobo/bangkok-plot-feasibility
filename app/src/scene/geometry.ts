@@ -216,3 +216,19 @@ export function bearingFromRoad(ring: readonly LngLat[], roadEdges: readonly num
   const azimuth = (Math.atan2(nx, ny) * 180) / Math.PI;
   return (((azimuth + oblique + 540) % 360) - 180);
 }
+
+/**
+ * Where the map's centre goes when the view turns from bearing `from` to `to` about `target`, so the target
+ * keeps its place on screen: the centre's offset from the target, in screen-aligned ground axes, is kept.
+ */
+export function orbitCentre(centre: LngLat, target: LngLat, from: number, to: number): LngLat {
+  if (from === to) return centre;
+  const proj = makeProjection(target);
+  const [x, y] = proj.toXY(centre);
+  const a = (from * Math.PI) / 180;
+  const b = (to * Math.PI) / 180;
+  // Screen right and screen up, on the ground, at a bearing.
+  const u = x * Math.cos(a) - y * Math.sin(a);
+  const v = x * Math.sin(a) + y * Math.cos(a);
+  return proj.toLngLat([u * Math.cos(b) + v * Math.sin(b), -u * Math.sin(b) + v * Math.cos(b)]);
+}

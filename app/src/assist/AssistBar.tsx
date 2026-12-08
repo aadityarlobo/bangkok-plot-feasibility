@@ -9,7 +9,7 @@ import { useCaseStore } from '../state/store';
 import { useResultsStore } from '../state/results';
 import { useSiteNotes } from '../ui/useSiteNotes';
 import type { Layout } from '../ui/useLayout';
-import { AlertIcon, CheckIcon, CrossIcon, InfoIcon, MicIcon, SendIcon, StopIcon, UndoIcon } from '../ui/icons';
+import { AlertIcon, ChatIcon, CheckIcon, CrossIcon, InfoIcon, MicIcon, SendIcon, StopIcon, UndoIcon } from '../ui/icons';
 import { showSpeechNote, SPEECH_NOTE, speechSupported, speechUsed, useSpeech, type SpeechLang } from './speech';
 import { MAX_TEXT, useAssistStore } from './state';
 import type { Line } from './apply';
@@ -70,10 +70,14 @@ function LineRow({ line }: { line: Line }) {
   );
 }
 
-export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBundle | null; layout: Layout; theme: Theme; sheetFull: boolean }) {
+export function AssistBar({ bundle, layout, theme, sheetFull, initialOpen = false }: { bundle: SiteBundle | null; layout: Layout; theme: Theme; sheetFull: boolean; initialOpen?: boolean }) {
   const [text, setText] = useState('');
   const [lang, setLang] = useState<SpeechLang>('en-US');
   const [focused, setFocused] = useState(false);
+  // Folded to a round button until pressed (or `/`), so the bar does not cover the map.
+  const [open, setOpen] = useState(initialOpen);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const fabRef = useRef<HTMLButtonElement>(null);
   const status = useAssistStore((s) => s.status);
   const asked = useAssistStore((s) => s.asked);
   const lines = useAssistStore((s) => s.lines);
@@ -121,14 +125,48 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
   // Development only: lets the screen checks feed words as if they were spoken.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    const w = window as unknown as { __plotAssistTranscript?: (t: string, final: boolean) => void };
+    const w = window as unknown as {
+      __plotAssistTranscript?: (t: string, final: boolean) => void;
+    };
     w.__plotAssistTranscript = onTranscript;
     return () => {
       delete w.__plotAssistTranscript;
     };
   }, [onTranscript]);
 
+  // `/` opens the bar from anywhere but a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      setOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
   if (phone && (drawing || sheetFull)) return null;
+
+  const hasAnything = status === 'sending' || asked !== null || error !== null || speech.error !== null || speech.listening;
+  if (!open && !hasAnything) {
+    return (
+      <button ref={fabRef} type="button" className="assist-fab glass" onClick={() => setOpen(true)} aria-label="Say or type a change (/)" title="Say or type a change (/)">
+        <ChatIcon />
+      </button>
+    );
+  }
+  const close = () => {
+    if (speech.listening) speech.stop();
+    useAssistStore.getState().dismiss();
+    speech.clearError();
+    setOpen(false);
+    window.setTimeout(() => fabRef.current?.focus(), 0);
+  };
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -139,7 +177,17 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
   const style = inset ? { position: 'fixed' as const, bottom: `${inset + 8}px` } : undefined;
 
   return (
-    <section className={`assist glass${inset ? ' is-raised' : ''}`} style={style} aria-label="Say it or type it">
+    <section
+      className={`assist glass${inset ? ' is-raised' : ''}`}
+      style={style}
+      aria-label="Say it or type it"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          close();
+        }
+      }}
+    >
       {hasOutput ? (
         <div className="assist-out" id={outId}>
           <div className="assist-out-head">
@@ -213,6 +261,7 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
           {canSpeak ? 'Say or type a change or a question' : 'Type a change or a question'}
         </label>
         <input
+          ref={inputRef}
           id={inputId}
           className="assist-input"
           type="text"
@@ -228,6 +277,9 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
         />
         <button type="submit" className="icon-button assist-send" aria-label="Send" title="Send" disabled={!text.trim() || status === 'sending'}>
           <SendIcon />
+        </button>
+        <button type="button" className="icon-button assist-fold" onClick={close} aria-label="Close the bar" title="Close">
+          <CrossIcon />
         </button>
       </form>
       {canSpeak ? (

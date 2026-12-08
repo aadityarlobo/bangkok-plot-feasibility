@@ -432,3 +432,22 @@
 .nowrap {
   white-space: nowrap;
 }
+
+/* A plot button pressed before the tool is ready: looks unavailable, but takes the press and runs it later. */
+.button.is-waiting {
+  opacity: 0.45;
+  cursor: progress;
+}
+
+/* A hint slot that keeps the space of its longest hint: the hint and the hidden reserve share one cell. */
+.hint-slot {
+  display: grid;
+}
+
+.hint-slot > * {
+  grid-area: 1 / 1;
+}
+
+.hint-reserve {
+  visibility: hidden;
+}

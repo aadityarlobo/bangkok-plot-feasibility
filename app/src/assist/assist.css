@@ -6,7 +6,7 @@
   position: absolute;
   left: 404px;
   right: 404px;
-  bottom: 80px;
+  bottom: 24px;
   z-index: 11;
   max-width: 640px;
   margin: 0 auto;
@@ -23,6 +23,59 @@
 
 .app.is-wide.no-plot .assist {
   right: 76px;
+}
+
+.app.left-folded .assist,
+.app.left-folded .assist-fab {
+  left: 76px;
+}
+
+.app.right-folded .assist,
+.app.right-folded .assist-fab {
+  right: 76px;
+}
+
+/* Folded: one round button at the bottom of the map; it opens the bar. */
+.assist-fab {
+  position: absolute;
+  left: 404px;
+  right: 404px;
+  bottom: 24px;
+  z-index: 11;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.assist-fab:hover {
+  background: var(--control-bg-hover, var(--control-bg));
+}
+
+.assist-fab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.app.is-medium .assist-fab {
+  right: 84px;
+}
+
+.app.is-wide.no-plot .assist-fab {
+  right: 76px;
+}
+
+.app.is-phone .assist-fab {
+  left: auto;
+  right: 12px;
+  bottom: calc(44dvh + 16px);
+  margin: 0;
 }
 
 .app.is-phone .assist {

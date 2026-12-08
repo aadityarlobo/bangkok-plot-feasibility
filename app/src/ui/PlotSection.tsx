@@ -3,6 +3,7 @@
 // fields while it is still that untouched rectangle; the deed area reshapes such a rectangle to match, and
 // otherwise stays as a comparison line. Undo steps back through all of these, fields included.
 
+import { usePending, waitReason } from '../state/pending';
 import { useId, useState } from 'react';
 import { useCaseStore, untouchedRoadShape, type DrawWay } from '../state/store';
 import { useResultsStore } from '../state/results';
@@ -35,7 +36,23 @@ const DRAWING_HELP: Record<DrawWay, string> = {
   building: 'Keyboard: move the map with the arrow keys, then press Space with the cross on a building.',
 };
 
-function WayButtons({ ready, onPick }: { ready: boolean; onPick?: () => void }) {
+/** Why the plot buttons wait (site data, then the map), or null when they work. */
+function useWaiting(): string | null {
+  return usePending((p) => waitReason(p));
+}
+
+/** A press now, or as soon as loading ends. */
+const pressWhenReady = (action: () => void) => usePending.getState().press(action);
+
+function WaitNote({ waiting }: { waiting: string | null }) {
+  return waiting ? (
+    <p className="field-hint wait-note" role="status">
+      {waiting}. A press now runs when it is ready.
+    </p>
+  ) : null;
+}
+
+function WayButtons({ onPick, waiting }: { onPick?: () => void; waiting: string | null }) {
   const s = useCaseStore.getState;
   return (
     <>
@@ -43,12 +60,12 @@ function WayButtons({ ready, onPick }: { ready: boolean; onPick?: () => void }) 
         <button
           key={way}
           type="button"
-          className="button"
+          className={`button${waiting ? ' is-waiting' : ''}`}
           onClick={() => {
             onPick?.();
-            s().startDrawing(way);
+            pressWhenReady(() => s().startDrawing(way));
           }}
-          disabled={!ready}
+          aria-disabled={waiting ? true : undefined}
         >
           {label}
         </button>
@@ -79,7 +96,9 @@ function UnitBox({ label, value, max, decimals, onChange }: { label: string; val
   const bad = !pattern.test(text.trim()) || (n !== null && (Number.isNaN(n) || n > max));
   return (
     <div className="unit-box">
-      <label className="field-label" htmlFor={id}>{label}</label>
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
       <div className={`stepper is-plain${bad ? ' is-invalid' : ''}`}>
         <div className="stepper-input">
           <input
@@ -168,13 +187,34 @@ function RoadFields() {
   const name = road ? (shownRoadName(road.name) ?? 'the road') : 'the road';
   return (
     <div className="road-fields">
-      <NumberField label="Frontage" value={rect.frontage} min={MIN_SIDE_M} max={MAX_SIDE_M} step={0.5} decimals={1} unit="m" onChange={(v) => v !== null && s().setFrontage(v)} hint={`Along ${name}, from the start corner.`} />
-      <NumberField label="Depth" value={rect.depth} min={MIN_SIDE_M} max={MAX_SIDE_M} step={0.5} decimals={1} unit="m" onChange={(v) => v !== null && s().setDepth(v)} hint="At right angles to the road." />
+      <NumberField
+        label="Frontage"
+        value={rect.frontage}
+        min={MIN_SIDE_M}
+        max={MAX_SIDE_M}
+        step={0.5}
+        decimals={1}
+        unit="m"
+        onChange={(v) => v !== null && s().setFrontage(v)}
+        hint={`Along ${name}, from the start corner.`}
+      />
+      <NumberField
+        label="Depth"
+        value={rect.depth}
+        min={MIN_SIDE_M}
+        max={MAX_SIDE_M}
+        step={0.5}
+        decimals={1}
+        unit="m"
+        onChange={(v) => v !== null && s().setDepth(v)}
+        hint="At right angles to the road."
+      />
     </div>
   );
 }
 
 export function PlotSection({ ready }: { ready: boolean }) {
+  const waiting = useWaiting();
   const drawing = useCaseStore((s) => s.drawing);
   const way = useCaseStore((s) => s.drawWay);
   const closed = useCaseStore((s) => s.inputs.plot.length >= 3);
@@ -198,7 +238,9 @@ export function PlotSection({ ready }: { ready: boolean }) {
   return (
     <section className="section" aria-labelledby="plot-heading">
       <div className="section-head">
-        <h2 id="plot-heading" className="section-title">Plot</h2>
+        <h2 id="plot-heading" className="section-title">
+          Plot
+        </h2>
         <div className="icon-row">
           <button type="button" className="icon-button" onClick={() => s().undo()} disabled={!canUndo} aria-label="Undo" title="Undo">
             <UndoIcon />
@@ -214,9 +256,7 @@ export function PlotSection({ ready }: { ready: boolean }) {
       ) : drawing && way !== 'corners' ? null : (
         <div className={`figure${f.crosses ? ' is-stale' : ''}`} aria-live="polite">
           <p className="figure-main num">{shown === null ? (closed ? '-' : 'No outline yet') : `${formatOneDp(shown)} sq m`}</p>
-          <p className="figure-sub num">
-            {shown === null ? `${f.corners === 1 ? '1 corner' : `${f.corners} corners`}` : `${formatRaiNganWah(shown)}, ${f.corners} corners`}
-          </p>
+          <p className="figure-sub num">{shown === null ? `${f.corners === 1 ? '1 corner' : `${f.corners} corners`}` : `${formatRaiNganWah(shown)}, ${f.corners} corners`}</p>
         </div>
       )}
       {!drawing ? <ProblemNote codes={PLOT_PROBLEMS} /> : null}
@@ -240,13 +280,19 @@ export function PlotSection({ ready }: { ready: boolean }) {
         </>
       ) : !closed ? (
         <>
-        <DeedEntry ready={ready} />
-        <div className="actions is-ways">
-          <WayButtons ready={ready} />
-          <button type="button" className="button" onClick={() => s().loadCase(exampleCase(s().inputs))} disabled={!ready}>
-            Load example
-          </button>
-        </div>
+          <DeedEntry ready={ready} />
+          <div className="actions is-ways">
+            <WayButtons waiting={waiting} />
+            <button
+              type="button"
+              className={`button${waiting ? ' is-waiting' : ''}`}
+              onClick={() => pressWhenReady(() => s().loadCase(exampleCase(s().inputs)))}
+              aria-disabled={waiting ? true : undefined}
+            >
+              Load example
+            </button>
+          </div>
+          <WaitNote waiting={waiting} />
         </>
       ) : (
         <>
@@ -271,7 +317,7 @@ export function PlotSection({ ready }: { ready: boolean }) {
             <div className="redraw" role="group" aria-label="Redraw the plot">
               <DeedEntry ready={ready} />
               <div className="actions is-ways">
-                <WayButtons ready={ready} onPick={() => setRedraw(false)} />
+                <WayButtons waiting={waiting} onPick={() => setRedraw(false)} />
               </div>
             </div>
           ) : null}
@@ -280,7 +326,13 @@ export function PlotSection({ ready }: { ready: boolean }) {
       {closed && !drawing && selectedCorner ? (
         <div className="corner-row">
           <span>Corner {cornerNumber} selected</span>
-          <button type="button" className="button is-quiet is-small" onClick={() => s().removeCorner(selectedCorner)} disabled={f.corners <= 3} title={f.corners <= 3 ? 'A plot needs at least 3 corners.' : undefined}>
+          <button
+            type="button"
+            className="button is-quiet is-small"
+            onClick={() => s().removeCorner(selectedCorner)}
+            disabled={f.corners <= 3}
+            title={f.corners <= 3 ? 'A plot needs at least 3 corners.' : undefined}
+          >
             <TrashIcon />
             Remove
           </button>
