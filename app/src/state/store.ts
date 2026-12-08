@@ -13,8 +13,8 @@ import { DRAW_MIN_ZOOM } from './view';
 
 export type Dimension = '2d' | '3d';
 
-/** The three ways to make a plot: along the road, corner by corner, or from a building's outline. */
-export type DrawWay = 'road' | 'corners' | 'building';
+/** The ways to make a plot: placing a plot read from the title deed, along the road, corner by corner, or from a building's outline. */
+export type DrawWay = 'deed' | 'road' | 'corners' | 'building';
 
 /** The settings that are not part of the outline: everything in CaseInputs except plot, edges and widths. */
 export type CaseSettings = Omit<CaseInputs, 'plot' | 'edges' | 'roadWidths' | 'plannedWidths'>;
@@ -73,6 +73,8 @@ export interface CaseState {
   makeRoadPlot(frame: RectFrame, frontage: number, depth: number, roadId: string): void;
   /** Makes the plot from a building's surveyed outline. */
   makeBuildingPlot(points: readonly LngLat[]): void;
+  /** Makes the plot read from a title deed and sets the deed area, in one undo step. */
+  makeDeedPlot(points: readonly LngLat[], deedArea: number): void;
   /** Reshapes an untouched road rectangle about its road edge. */
   setFrontage(m: number): void;
   setDepth(m: number): void;
@@ -164,10 +166,11 @@ export const useCaseStore = create<CaseState>()((set, get) => {
   const setEdge = (cornerId: string, edge: EdgeInput) => patchInputs({ edges: { ...get().inputs.edges, [cornerId]: edge } });
 
   /** Puts a finished plot in place of the drawing, frames it and starts its results afresh. */
-  const placePlot = (plot: Corner[], shape: PlotShape | null) => {
+  const placePlot = (plot: Corner[], shape: PlotShape | null, extra: Partial<Pick<CaseState, 'deedArea'>> = {}) => {
     record();
     drawBase = null;
     set((s) => ({
+      ...extra,
       drawing: false,
       draft: [],
       inputs: { ...s.inputs, plot, edges: {} },
@@ -242,6 +245,11 @@ export const useCaseStore = create<CaseState>()((set, get) => {
     makeBuildingPlot: (points) => {
       const plot = cornersFrom(points);
       placePlot(plot, { kind: 'building', plot });
+    },
+
+    makeDeedPlot: (points, deedArea) => {
+      if (points.length < 3 || !(deedArea > 0)) return;
+      placePlot(cornersFrom(points), null, { deedArea });
     },
 
     setFrontage: (m) => {
