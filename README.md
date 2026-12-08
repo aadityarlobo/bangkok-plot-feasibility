@@ -6,7 +6,7 @@ Put a plot on a map of Sukhumvit Soi 23 to 53 (Bangkok zone ย.10-4), confirm t
 
 Live: https://bangkok-plot-feasibility-orpin.vercel.app
 
-Three ways to enter a plot: pull it from the road (frontage, then depth, or type them and the deed area), place it corner by corner with corners snapping to surveyed lines, or start from a building's outline. The chosen design prints as a two-page summary and downloads as IFC, DXF or OBJ for an architect.
+Three ways to enter a plot: pull it from the road (frontage, then depth, or type them and the deed area), place it corner by corner with corners snapping to surveyed lines, or start from a building's outline. The chosen design prints as a short summary and downloads as IFC, DXF or OBJ for an architect.
 
 It is a feasibility study, not a permit check.
 
@@ -19,7 +19,7 @@ npm run data     # copies the site data into the app
 npm run dev
 ```
 
-`npm test` runs the tests (451 at the last count). `npm run perf` runs the timing targets on their own; they only mean something on a quiet machine. `npm run sweep` runs the engine on 1,000 varied plots and checks each result against itself (about 12 minutes).
+`npm test` runs the tests (477 at the last count). `npm run perf` runs the timing targets on their own; they only mean something on a quiet machine. `npm run sweep` runs the engine on 1,000 varied plots and checks each result against itself (about 12 minutes).
 
 ## How it was built
 
