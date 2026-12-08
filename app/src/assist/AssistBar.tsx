@@ -10,7 +10,7 @@ import { useResultsStore } from '../state/results';
 import { useSiteNotes } from '../ui/useSiteNotes';
 import type { Layout } from '../ui/useLayout';
 import { AlertIcon, CheckIcon, CrossIcon, InfoIcon, MicIcon, SendIcon, StopIcon, UndoIcon } from '../ui/icons';
-import { speechSupported, useSpeech, type SpeechLang } from './speech';
+import { showSpeechNote, SPEECH_NOTE, speechSupported, speechUsed, useSpeech, type SpeechLang } from './speech';
 import { MAX_TEXT, useAssistStore } from './state';
 import type { Line } from './apply';
 import './assist.css';
@@ -88,6 +88,9 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
   const inputId = useId();
   const outId = useId();
   const canSpeak = useState(speechSupported)[0];
+  const noteId = useId();
+  // Read once per visit: after the first use the note still shows whenever the microphone listens.
+  const [usedBefore] = useState(speechUsed);
   const phone = layout === 'phone';
   const inset = useKeyboardInset(phone && focused);
 
@@ -187,6 +190,7 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
               className={`icon-button assist-mic${speech.listening ? ' is-listening' : ''}`}
               aria-pressed={speech.listening}
               aria-label={speech.listening ? 'Stop listening' : 'Speak'}
+              aria-describedby={noteId}
               title={speech.listening ? 'Stop listening' : 'Speak'}
               onClick={() => (speech.listening ? speech.stop() : speech.start())}
             >
@@ -226,6 +230,11 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
           <SendIcon />
         </button>
       </form>
+      {canSpeak ? (
+        <p id={noteId} className="assist-note" hidden={!showSpeechNote(usedBefore, speech.listening)}>
+          {SPEECH_NOTE}
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -1,5 +1,7 @@
 // The browser's own speech recognition. Where it is missing the microphone is hidden and typing works
 // as before. The words go from the browser's recogniser into the text field; no audio reaches our server.
+// The recogniser itself may send the audio to the browser maker's own service (Chrome does), so the bar
+// says so by the microphone: before the first use, and again whenever it listens.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -36,6 +38,36 @@ function ctor(): RecognitionCtor | null {
 }
 
 export const speechSupported = (): boolean => ctor() !== null;
+
+/**
+ * Where speech goes. No company is named: which service a browser uses cannot be told for certain from the
+ * page (browsers share one engine and one name for the recogniser).
+ */
+export const SPEECH_NOTE = 'Your browser sends speech to its own service to turn it into words. Typing sends nothing to it.';
+
+const USED_KEY = 'plot-speech-used';
+
+/** The microphone has been used on this device before. */
+export function speechUsed(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(USED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markSpeechUsed(): void {
+  try {
+    globalThis.localStorage?.setItem(USED_KEY, '1');
+  } catch {
+    // Storage can be blocked; the note then shows until the first use on each visit.
+  }
+}
+
+/** The note by the microphone shows before its first use and whenever it is listening. */
+export function showSpeechNote(used: boolean, listening: boolean): boolean {
+  return !used || listening;
+}
 
 /** A plain sentence for each way speech can fail, or null when there is nothing to say. */
 export function speechError(code: string): string | null {
@@ -100,6 +132,7 @@ export function useSpeech(lang: SpeechLang, onText: (text: string, final: boolea
     try {
       r.start();
       setListening(true);
+      markSpeechUsed();
     } catch {
       setError('Speech could not start. Type instead.');
     }
