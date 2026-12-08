@@ -31,14 +31,15 @@ describe('result fields for the screen', () => {
       expect(d.usable.parkingArea).toBe(d.parkingArea);
       expect(d.usable.netArea).toBe(d.floorArea - d.parkingArea);
       expect(d.usable.share).toBe(0.75);
-      expect(d.usable.sellable).toBe(Math.floor(d.usable.netArea * 0.75));
+      expect(d.usable.capCut).toBeGreaterThanOrEqual(0);
+      expect(d.usable.sellable).toBe(Math.floor(d.usable.netArea * 0.75) - d.usable.capCut);
       expect(d.saleableArea).toBe(d.usable.sellable);
       expect(d.usable.sentence).toContain(`${d.floorArea.toLocaleString('en-US')} sq m of floor area minus ${d.parkingArea.toLocaleString('en-US')} sq m of parking`);
     }
     const off = evaluate(workedExample({ countParking: false }), SITE).designs[0];
     expect(off.usable.parkingArea).toBe(0);
     expect(off.usable.netArea).toBe(off.floorArea);
-    expect(off.usable.sellable).toBe(Math.floor(off.floorArea * 0.75));
+    expect(off.usable.sellable).toBe(Math.floor(off.floorArea * 0.75) - off.usable.capCut);
     expect(off.usable.sentence).toMatch(/parking in basements outside it/);
   });
 

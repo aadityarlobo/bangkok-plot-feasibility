@@ -14,8 +14,9 @@ import type { HeightModel } from './height';
 import { classify, facade, laneBand, laneClearance, openBasis, requiredOpen } from './measure';
 import { cornerSplays, lowriseSetbacks, setbackSegments, towerSetbacks } from './setbacks';
 import { areaR, areaUp, fmt1, fmt2, fmtArea, fmtInt, fmtM1, fmtM2, fmtPct, h1, ratioShown } from './round';
-import type { CheckRow, Design, DesignId, Limit, LngLatMulti, LngLatPolygon, OpenSpaceFacts, PushRequest, TrackId, UsableArea } from './types';
+import type { CheckRow, Design, DesignId, Limit, LngLatMulti, LngLatPolygon, OpenSpaceFacts, PushRequest, TrackId } from './types';
 import { SLOPE_FACTOR } from './plotctx';
+import { floorLights, litNote, usableOf } from './sellable';
 
 const FRONT = RULES['B-FRONT'].params;
 const LANE = RULES['B-FIRE'].params;
@@ -90,41 +91,6 @@ export function bonusCondition(env: Env, gfaCapNoBonus: number): string {
     case 'none':
       return `No bonus: cap ${fmtArea(gfaCapNoBonus)}.`;
   }
-}
-
-/**
- * Parking and the sellable (or lettable) area, in this order: net area = floor area minus parking (when parking
- * counts toward floor area), then sellable = net area times the share. Units fill the sellable area.
- */
-function parking(env: Env, gfa: number): { spaces: number; area: number; units: number | null; usable: UsableArea } {
-  const p = env.type.params;
-  const byArea = Math.ceil(gfa / p.parkingAreaPerSpace - 1e-9);
-  const per = MODEL.parkingAreaPerSpace;
-  const share = env.input.sellableShare;
-  const counted = env.input.countParking;
-  const sellableOf = (spaces: number): number => Math.floor(Math.max(0, gfa - (counted ? spaces * per : 0)) * share + 1e-9);
-  let spaces = byArea;
-  let units: number | null = null;
-  if (env.type.hasUnits && p.parkingUnitMinSize !== null && p.parkingPerUnit !== null) {
-    const u = env.input.avgUnit;
-    const perUnit = u >= p.parkingUnitMinSize ? p.parkingPerUnit : 0;
-    const need = (k: number): number => Math.max(byArea, Math.ceil(k * perUnit - 1e-9));
-    // Parking inside floor area comes off the net area; find the most units that still fit their own parking.
-    let k = Math.max(0, Math.floor(sellableOf(byArea) / u + 1e-9));
-    while (k > 0 && k * u > sellableOf(need(k)) + 1e-9) k--;
-    units = k;
-    spaces = need(k);
-  }
-  const area = spaces * per;
-  const parkingArea = counted ? area : 0;
-  const netArea = Math.max(0, gfa - parkingArea);
-  const sellable = sellableOf(spaces);
-  const word = env.type.saleableWord;
-  const pct = fmtPct(share);
-  const sentence = counted
-    ? `${fmtArea(gfa)} of floor area minus ${fmtArea(parkingArea)} of parking (${fmtInt(spaces)} spaces at ${per} sq m) leaves ${fmtArea(netArea)}; ${pct} of that is ${fmtArea(sellable)} ${word}.`
-    : `${fmtArea(gfa)} of floor area, with parking in basements outside it; ${pct} of that is ${fmtArea(sellable)} ${word}.`;
-  return { spaces, area, units, usable: { parkingArea, netArea, share, sellable, word, sentence } };
 }
 
 /** Plain words for the height a stack ending names. */
@@ -276,7 +242,7 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
   const plantedDisp = areaR(plantedExact);
   const plantedReq = env.zone.plantedShare * req.value;
   const plantedReqDisp = areaUp(plantedReq);
-  const pk = parking(env, gfaDisp);
+  const pk = usableOf(env, gfaDisp, floorLights(floors, env.usefulDepth));
   const largest = req.parts.reduce((p, q) => (q.value > p.value ? q : p));
   const basis = openBasis(env, largest.ruleId);
   const openSpace: OpenSpaceFacts = { required: reqDisp, provided: openDisp, basis: basis.basis, basisLabel: basis.label, ruleId: largest.ruleId };
@@ -493,9 +459,11 @@ export function finishDesign(env: Env, d: DesignDraft): Design {
     limit,
     limitKind: d.stop && !d.stop.choice && m > 0 ? (d.stop.capped ? 'cap' : 'height') : null,
     checklist,
-    notes: d.notes,
+    notes: withLitNote(d.notes, litNote(env, pk.usable)),
   };
 }
+
+const withLitNote = (notes: string[], note: string | null): string[] => (note ? [...notes, note] : notes);
 
 function orient(t: Ring): Ring {
   return ringSignedArea(t) >= 0 ? t : t.slice().reverse();
@@ -512,4 +480,26 @@ function classLabel(c: { highRise: boolean; extraLarge: boolean }): string {
 export function unavailable(env: Env, id: DesignId, name: string, track: TrackId, reasons: string[], hm: HeightModel): Design {
   const d = finishDesign(env, { id, name, track, floors: [], podiumFloors: 0, stop: null, hm, reasons, notes: [], pushed: null });
   return { ...d, available: false, valid: false, checklist: [] };
+}
+
+/**
+ * The limit of a design chosen under "Most sellable area" over the design with the most floor area: what it sells
+ * against that design, and why more floor area would not sell more.
+ */
+export function aimLimit(env: Env, d: Design, most: Design, cap: Cap): Limit {
+  const word = d.saleableWord;
+  const floors = (k: number): string => `${k} floor${k === 1 ? '' : 's'}`;
+  const unusedArea = Math.max(0, cap.disp - d.floorArea);
+  const why =
+    d.usable.capCut < most.usable.capCut
+      ? ` More of each floor lies within ${fmtM1(env.usefulDepth)} of an outside wall.`
+      : d.usable.parkingArea < most.usable.parkingArea
+        ? ' Less of its floor area goes to parking.'
+        : '';
+  const head =
+    d.saleableArea > most.saleableArea
+      ? `Chosen for the most ${word} area: ${fmtArea(d.saleableArea)} on ${floors(d.floorsCount)}, against ${fmtArea(most.saleableArea)} for the design with the most floor area (${fmtArea(most.floorArea)} on ${floors(most.floorsCount)}).${why}`
+      : `Chosen for the most ${word} area: the same ${fmtArea(d.saleableArea)} as the design with the most floor area, on ${floors(d.floorsCount)} instead of ${most.floorsCount}.`;
+  const tail = unusedArea > 0 ? ` ${fmtArea(unusedArea)} of the allowed ${fmtArea(cap.disp)} is left unbuilt.` : ` It reaches the ${fmtArea(cap.disp)} limit.`;
+  return { kind: 'aim', ruleId: '', sentence: head + tail, short: `Most ${word} area`, unusedArea };
 }

@@ -1,5 +1,6 @@
-// The less-used inputs, folded away: shares, unit size, roof allowance, parking and fire lane.
+// The less-used inputs, folded away: shares, useful floor depth, unit size, roof allowance, parking and fire lane.
 
+import { MODEL } from '../rules';
 import { useCaseStore } from '../state/store';
 import { NumberField } from './controls/NumberField';
 import { Switch } from './controls/Switch';
@@ -27,6 +28,19 @@ export function AssumptionsSection() {
           required
           onChange={(v) => v !== null && set('sellableShare', v / 100)}
           hint="Share of floor area."
+        />
+        <NumberField
+          label="Useful floor depth"
+          value={inputs.usefulDepth ?? MODEL.usefulDepth[inputs.buildingType]}
+          min={MODEL.usefulDepthMin}
+          max={MODEL.usefulDepthMax}
+          step={0.5}
+          decimals={1}
+          unit="m"
+          required
+          // The type's own default is stored as none, so it follows the building type and stays out of the link.
+          onChange={(v) => v !== null && set('usefulDepth', v === MODEL.usefulDepth[inputs.buildingType] ? null : v)}
+          hint={`Farthest ${office ? 'lettable' : 'sellable'} space from an outside wall. Guidance: ${MODEL.usefulDepth[inputs.buildingType]} m.`}
         />
         {office ? null : (
           <NumberField

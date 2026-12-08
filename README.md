@@ -2,7 +2,7 @@
 
 A browser tool for one question: what can be built on this plot?
 
-Put a plot on a map of Sukhumvit Soi 23 to 53 (Bangkok zone ย.10-4), confirm the road it faces and pick a building type. The tool shows the rules that apply with their legal sources, the space a building may fill in 3D among the real neighbouring buildings, and designs that fit, each with a pass/fail checklist and a floor-by-floor area table.
+Put a plot on a map of Sukhumvit Soi 23 to 53 (Bangkok zone ย.10-4), confirm the road it faces and pick a building type. The tool shows the rules that apply with their legal sources, the space a building may fill in 3D among the real neighbouring buildings, and designs that fit, each with a pass/fail checklist and a floor-by-floor area table. The designs can aim for the most floor area or the most sellable area; floor more than a useful depth from an outside wall is not counted as sellable.
 
 Live: https://bangkok-plot-feasibility-orpin.vercel.app
 
@@ -45,6 +45,7 @@ npm run dev
 | `research/design-review.md` | The independent review of the real screens |
 | `research/confirm-review.md` | The confirming check after the fixes |
 | `app/` | The tool: rule table, engine, map and panels |
+| `research/sellable-depth.md` | The useful floor depth: its sources, how the sellable figure is capped, and the pinned cases it moved |
 | `research/data-rights-audit.md` | What the law and the publishers say about reusing the data |
 | `research/open-building-data.md` | Open building datasets, measured against the city survey |
 | `research/plot-detection.md` | A test of outlining a plot from one click on a satellite picture (Segment Anything), on 13 real plots, and why it was not shipped |

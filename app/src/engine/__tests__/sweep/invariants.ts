@@ -188,13 +188,18 @@ export function checkResult(input: EngineInput, r: EngineResult): Violation[] {
     if (u.parkingArea !== (counted ? d.parkingSpaces * MODEL.parkingAreaPerSpace : 0)) v('parking-area', `${u.parkingArea} vs ${d.parkingSpaces} spaces`);
     if (d.parkingArea !== d.parkingSpaces * MODEL.parkingAreaPerSpace) v('parking-area-total', `${d.parkingArea}`);
     if (u.netArea !== Math.max(0, d.floorArea - u.parkingArea)) v('net-area', `${u.netArea} vs ${d.floorArea} - ${u.parkingArea}`);
-    if (u.sellable !== Math.floor(u.netArea * input.sellableShare + 1e-9)) v('sellable', `${u.sellable} vs ${u.netArea} x ${input.sellableShare}`);
+    // The plain share, less what the lit cap takes (SPEC 15.H): never negative, never more than the floor area.
+    const plain = Math.floor(u.netArea * input.sellableShare + 1e-9);
+    if (u.capCut < 0 || u.sellable !== plain - u.capCut) v('sellable', `${u.sellable} vs ${u.netArea} x ${input.sellableShare} less ${u.capCut}`);
+    if (u.sellable > d.floorArea) v('sellable-over-floor-area', `${u.sellable} > ${d.floorArea}`);
     if (d.saleableArea !== u.sellable) v('sellable-headline', `${d.saleableArea} vs ${u.sellable}`);
     const sn = nums(u.sentence);
+    // With the lit cap: "...; PCT% of that is PLAIN, less CUT more than DEPTH from an outside wall: S word."
+    const tail = (k: number): boolean => (u.capCut > 0 ? sn[k] === plain && sn[k + 1] === u.capCut && sn[k + 3] === u.sellable : sn[k] === u.sellable);
     if (counted) {
       // "GFA of floor area minus P of parking (N spaces at 30 sq m) leaves NET; PCT% of that is S word."
-      if (sn[0] !== d.floorArea || sn[1] !== u.parkingArea || sn[2] !== d.parkingSpaces || sn[4] !== u.netArea || sn[6] !== u.sellable) v('sentence', u.sentence);
-    } else if (sn[0] !== d.floorArea || sn[2] !== u.sellable) v('sentence', u.sentence);
+      if (sn[0] !== d.floorArea || sn[1] !== u.parkingArea || sn[2] !== d.parkingSpaces || sn[4] !== u.netArea || !tail(6)) v('sentence', u.sentence);
+    } else if (sn[0] !== d.floorArea || !tail(2)) v('sentence', u.sentence);
     const byArea = Math.ceil(d.floorArea / type.params.parkingAreaPerSpace - 1e-9);
     if (d.parkingSpaces < byArea) v('parking-min', `${d.parkingSpaces} < ${byArea}`);
     if (type.hasUnits) {

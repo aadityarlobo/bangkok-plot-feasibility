@@ -7,9 +7,12 @@
 //   edges:   per edge: kind letter (r road, n neighbour, w waterway), '!' if set by hand,
 //            '@' road key ('u<i>' for a road found in no data, named after corner i), '=' width,
 //            '^' planned width of a road edge ('^-' when the road has none)
+//   optional, written only when not the default (a link without them opens as before):
+//            a=s  aim for the most sellable area;  ud=<m>  useful floor depth set by hand
 
-import type { BonusPct, BonusRoute, BuildingType, CaseInputs, EdgeInput, LngLat, SiteData } from '../types';
+import type { Aim, BonusPct, BonusRoute, BuildingType, CaseInputs, EdgeInput, LngLat, SiteData } from '../types';
 import { DEFAULT_INPUTS } from '../types';
+import { MODEL } from '../rules';
 import { resolveEdges, userRoadKey, type EdgeDetail } from '../data/resolve';
 import { cornersFrom, LINK_GRID_PER_DEGREE } from './plotEdits';
 
@@ -22,6 +25,7 @@ const SCALE = LINK_GRID_PER_DEGREE;
 const BONUSES: readonly BonusPct[] = [0, 5, 10, 15, 20];
 const ROUTES: Record<string, BonusRoute> = { n: 'none', a: 'affordable', w: 'water', g: 'green' };
 const TYPES: Record<string, BuildingType> = { c: 'condo', o: 'office' };
+const AIMS: Record<string, Aim> = { f: 'floorArea', s: 'sellable' };
 const KINDS = { r: 'road', n: 'neighbour', w: 'waterway' } as const;
 type LinkKind = (typeof KINDS)[keyof typeof KINDS];
 
@@ -71,6 +75,8 @@ export function encodeCase(inputs: CaseInputs, details: readonly EdgeDetail[], d
     ['fl', inputs.fireLanePlanted ? '1' : '0'],
     ['u', trim(inputs.avgUnit, 1)],
   );
+  if (inputs.aim !== DEFAULT_INPUTS.aim) parts.push(['a', letterOf(AIMS, inputs.aim)]);
+  if (inputs.usefulDepth !== null) parts.push(['ud', trim(inputs.usefulDepth, 1)]);
   return parts.map(([k, v]) => `${k}=${v}`).join('&');
 }
 
@@ -131,8 +137,13 @@ export function decodeHash(hash: string): DecodeResult | null {
   const buildingType = TYPES[q.get('t') ?? ''];
   const bonusRoute = ROUTES[q.get('br') ?? ''];
   const flags = [q.get('k'), q.get('fl')];
+  // Optional parts (added with the aim): absent means the default, present must be valid.
+  const aimText = q.get('a');
+  const aim = aimText === undefined ? DEFAULT_INPUTS.aim : AIMS[aimText];
+  const depthText = q.get('ud');
+  const usefulDepth = depthText === undefined ? null : inRange(depthText, MODEL.usefulDepthMin, MODEL.usefulDepthMax);
   const bonusPct = BONUSES.find((b) => b === bonus);
-  if (floorHeight === null || roofAllowance === null || sellable === null || avgUnit === null || !buildingType || !bonusRoute || bonusPct === undefined || flags.some((f) => f !== '0' && f !== '1')) {
+  if (floorHeight === null || roofAllowance === null || sellable === null || avgUnit === null || !buildingType || !bonusRoute || bonusPct === undefined || flags.some((f) => f !== '0' && f !== '1') || !aim || (depthText !== undefined && usefulDepth === null)) {
     return { ok: false, reason: BAD };
   }
 
@@ -174,6 +185,8 @@ export function decodeHash(hash: string): DecodeResult | null {
         countParking: flags[0] === '1',
         fireLanePlanted: flags[1] === '1',
         avgUnit,
+        aim,
+        usefulDepth,
       },
     },
   };

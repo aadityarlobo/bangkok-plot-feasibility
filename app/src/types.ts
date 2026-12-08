@@ -12,6 +12,9 @@ export type EdgeKind = 'auto' | 'road' | 'neighbour' | 'waterway';
 export type BonusPct = 0 | 5 | 10 | 15 | 20;
 export type BonusRoute = 'none' | 'affordable' | 'water' | 'green';
 
+/** What each design aims for: the most floor area the rules allow (the default), or the most sellable area. */
+export type Aim = 'floorArea' | 'sellable';
+
 /** A plot corner with a stable id, so edge settings survive inserting and deleting corners. */
 export interface Corner {
   id: string;
@@ -54,6 +57,10 @@ export interface CaseInputs {
   fireLanePlanted: boolean;
   /** Average unit size in sq m, 25 to 200. Used for the unit and parking counts only. */
   avgUnit: number;
+  /** What each design aims for. */
+  aim: Aim;
+  /** Farthest a sellable room may be from an outside wall, m; null for the building type's default. */
+  usefulDepth: number | null;
 }
 
 export const DEFAULT_INPUTS: CaseInputs = {
@@ -70,6 +77,8 @@ export const DEFAULT_INPUTS: CaseInputs = {
   countParking: true,
   fireLanePlanted: false,
   avgUnit: 60,
+  aim: 'floorArea',
+  usefulDepth: null,
 };
 
 /** An edge after auto-detection and register lookup. This is what the engine receives. */
@@ -100,6 +109,10 @@ export interface EngineInput {
   countParking: boolean;
   fireLanePlanted: boolean;
   avgUnit: number;
+  /** Absent means 'floorArea' (inputs made before the aim existed). */
+  aim?: Aim;
+  /** Absent or null means the building type's default (MODEL.usefulDepth). */
+  usefulDepth?: number | null;
 }
 
 /** The part of the site data the engine needs. */

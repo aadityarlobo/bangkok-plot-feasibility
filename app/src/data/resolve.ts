@@ -157,5 +157,7 @@ export function resolveCase(inputs: CaseInputs, site: SiteData): EngineInput {
     countParking: inputs.countParking,
     fireLanePlanted: inputs.fireLanePlanted,
     avgUnit: inputs.avgUnit,
+    aim: inputs.aim,
+    usefulDepth: inputs.usefulDepth,
   };
 }

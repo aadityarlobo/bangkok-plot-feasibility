@@ -14,6 +14,7 @@ import type { MPoly, Poly, Pt, Ring } from './geom';
 import { classify, facade, laneHullArea, requiredOpen } from './measure';
 import { followPiece, largestPiece, openPlate } from './morph';
 import { areaR, areaUp, fmtInt, fmtM1, fmtPct, h1 } from './round';
+import { litArea, shrunkBelow, usableOf } from './sellable';
 
 const BIG = 1e5;
 const BISECT = 40;
@@ -244,14 +245,14 @@ interface Trim {
 }
 
 /** Largest t (least trimmed) whose candidate passes; null when even a sliver fails or the plate is too small. */
-function searchTrim(env: Env, evalAt: (t: number) => Candidate, range: [number, number], cap: Cap, minPlate: number, convex: boolean, opts: SearchOpts = {}): Trim | null {
+function searchTrim(env: Env, evalAt: (t: number) => Candidate, range: [number, number], cap: Cap, minPlate: number, convex: boolean, opts: SearchOpts = {}, steps?: number): Trim | null {
   const [lo0, hi0] = range;
   const cause = candidateFail(env, evalAt(hi0), cap, minPlate, opts);
   if (cause === null) return { t: hi0, cause: null };
   let lo = lo0;
   let hi = hi0;
   // Non-convex plates need a clipping call per step; 20 steps still resolve the cut to well under a millimetre per 100 m.
-  for (let i = 0, n = convex ? BISECT : BISECT / 2; i < n; i++) {
+  for (let i = 0, n = steps ?? (convex ? BISECT : BISECT / 2); i < n; i++) {
     const mid = (lo + hi) / 2;
     if (candidateFail(env, evalAt(mid), cap, minPlate, opts) === null) lo = mid;
     else hi = mid;
@@ -299,6 +300,8 @@ export interface Stop {
   choice: boolean;
   /** C and D: the floor area limit is reached on the most floors that reach it, with the smallest plates. */
   spread?: boolean;
+  /** Under "Most sellable area": chosen over the design with the most floor area for its sellable area. */
+  aim?: boolean;
   /** B: floor area its small base gives up against a base as wide as the allowed ground (sq m, shown), when that base would reach the cap. */
   smallBase?: number;
 }
@@ -491,12 +494,14 @@ interface FillMode {
   keep?: FillOpts['keep'];
   /** The plate is the smallest whose floors reach the limit (C and D, see fillDraft). */
   spread: boolean;
+  /** Under "Most sellable area": the cut was chosen for sellable area, not trimmed by a rule. */
+  aim?: boolean;
 }
 
 function buildFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, range: [number, number], t: number, cause: TrimCause | null, end: StackEnd, mode: FillMode = { choice: false, spread: false }): Draft | string {
   const notes: string[] = [];
   const trimmed = t < range[1] - MODEL.checkTolerance;
-  const trim = trimmed && !mode.spread && !mode.choice ? (cause ?? 'facade') : null;
+  const trim = trimmed && !mode.spread && !mode.choice && !mode.aim ? (cause ?? 'facade') : null;
   if (trim) notes.push(`Ground plate trimmed ${h1(range[1] - t)} m from the rear for ${TRIM_WORDS[trim]}.`);
   // The ground plate is opened; each floor above is that plate cut by its own slice (slices nest, so floors do).
   const ground = cleanStack([clipBelow(env, slices[0], t)], minPlate)[0];
@@ -619,7 +624,16 @@ function skyline(env: Env, tower: Poly, reach: number): Ring {
  * tower plate swept forward to the setback line inside the ground slice (SPEC 16.3). One podium floor is
  * enough, because the facade rule is tested on the ground plate.
  */
-export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number): Prepared | string {
+/** The rule search of one straight tower level and base choice, kept so the sellable search reuses it. */
+export interface LevelTrim {
+  t: number;
+  cause: TrimCause | null;
+  /** The lowest floor's area at that cut (the base, when there is one). */
+  base: number;
+}
+export type LevelTrims = Map<string, LevelTrim | null>;
+
+export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number, trims: LevelTrims = new Map()): Prepared | string {
   if (!slices.length) return 'No floor plate of the minimum size fits.';
   const order = slices.map((p, k) => ({ n: k + 1, ub: (k + 1) * polyArea(p) })).sort((a, b) => b.ub - a.ub || b.n - a.n);
   type Best = { n: number; t: number; podium: boolean; gfa: number; cause: TrimCause | null; range: [number, number] };
@@ -639,6 +653,7 @@ export function slimDraft(env: Env, slices: Poly[], cap: Cap, minPlate: number):
         return fromPoly(g, [g ? polyArea(g) : 0, ...Array.from({ length: n - 1 }, () => at)]);
       });
       const found = searchTrim(env, evalAt, range, cap, minPlate, isConvexPoly(tower) && groundConvex);
+      trims.set(`${n}:${podium}`, found ? { t: found.t, cause: found.cause, base: evalAt(found.t).potential[0] ?? 0 } : null);
       if (found === null) continue;
       const gfa = fillRows(evalAt(found.t).potential, cap, minPlate).disp;
       const better = !best || (gfa >= cap.disp && best.gfa >= cap.disp ? n > best.n : gfa > best.gfa || (gfa === best.gfa && n > best.n));
@@ -843,4 +858,226 @@ function buildSlim(env: Env, slices: Poly[], cap: Cap, minPlate: number, best: {
     if (fullRows.capped && given > 0) draft.stop = { ...draft.stop, smallBase: given };
   }
   return { ...draft, podiumFloors: best.podium ? 1 : 0 };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Under "Most sellable area" (SPEC 15.G as amended): the same free choices, scored by the sellable figure. The
+// scores here are estimates on areas (each distinct slice shrunk once, every cut measured by half-plane areas);
+// tracks.ts builds the best few exactly, checks them like any design and keeps the one that truly sells most.
+
+/** Grid points across the cut range, and refinements around the best. */
+const AIM_GRID = 24;
+const AIM_REFINE = 8;
+const AIM_ROUNDS = 2;
+/** Bisection steps of the rule search for a straight tower level not already searched. */
+const AIM_TRIM_STEPS = 14;
+
+/** A cut chosen for sellable area: estimated sellable figure and floors. */
+export interface AimCut {
+  t: number;
+  sellable: number;
+  floors: number;
+}
+
+/** Estimated sellable figure of floors with these exact areas and lit shares. */
+function sellableEstimate(env: Env, areas: number[], lit: (k: number) => number): number {
+  const shown = areas.map(areaR);
+  const gfa = shown.reduce((x, y) => x + y, 0);
+  return usableOf(env, gfa, shown.map((a, k) => ({ area: a, lit: lit(k) }))).usable.sellable;
+}
+
+/**
+ * Whether an estimate may beat a built design: estimates round each floor before the clean-up and the last floor's
+ * trim, so they can be a few sq m off the built figure. A fifth of a percent plus a few sq m is kept in hand.
+ */
+export function mayBeat(est: { sellable: number; floors: number }, built: { sellable: number; floors: number }): boolean {
+  const slack = 2 + Math.ceil(0.002 * built.sellable) + est.floors;
+  return est.sellable + slack > built.sellable;
+}
+
+/** More sellable wins; then fewer floors; then the deeper cut (closer to the design with the most floor area). */
+const aimBetter = (a: AimCut, b: AimCut | null): boolean => !b || a.sellable > b.sellable || (a.sellable === b.sellable && (a.floors < b.floors || (a.floors === b.floors && a.t > b.t)));
+
+/** Lit share of a slice cut at t, from the slice shrunk once. */
+function litAt(env: Env, slice: Poly, t: number): number {
+  const h = below(env, t);
+  const a = areaHalfPlane(slice, h.n, h.c);
+  return a > 0 ? Math.min(1, Math.max(0, (a - shrunkBelow(slice, env.usefulDepth, h.n, h.c - env.usefulDepth)) / a)) : 1;
+}
+
+/** A and C (and D): the cut in [lo, hi] whose fill to the cap sells the most, as estimated. */
+export function aimCut(env: Env, slices: Poly[], cap: Cap, minPlate: number, lo: number, hi: number): AimCut | null {
+  if (!slices.length || !(hi > lo)) return null;
+  const at = (t: number): AimCut => {
+    const h = below(env, t);
+    const rows = fillRows(slices.map((p) => areaHalfPlane(p, h.n, h.c)), cap, minPlate);
+    return { t, sellable: rows.areas.length ? sellableEstimate(env, rows.areas, (k) => litAt(env, slices[k], t)) : 0, floors: rows.areas.length };
+  };
+  let best: AimCut | null = null;
+  let step = (hi - lo) / AIM_GRID;
+  for (let i = 1; i <= AIM_GRID; i++) {
+    const c = at(i === AIM_GRID ? hi : lo + i * step);
+    if (aimBetter(c, best)) best = c;
+  }
+  for (let round = 0; round < AIM_ROUNDS && best; round++) {
+    const a = Math.max(lo, best.t - step);
+    const b = Math.min(hi, best.t + step);
+    step = (b - a) / AIM_REFINE;
+    for (let i = 0; i <= AIM_REFINE; i++) {
+      const c = at(a + i * step);
+      if (c.t > lo && aimBetter(c, best)) best = c;
+    }
+  }
+  return best && best.floors > 0 ? best : null;
+}
+
+/** A and C (and D) built at a cut chosen for sellable area; the rear cut is then the choice, not a rule. */
+export function aimFill(env: Env, slices: Poly[], cap: Cap, minPlate: number, end: StackEnd, t: number, keep?: FillOpts['keep']): Prepared {
+  const range = depthRange(env, slices[0]);
+  const h = below(env, t);
+  const reached = fillRows(slices.map((p) => areaHalfPlane(p, h.n, h.c)), cap, minPlate);
+  return {
+    build: (shift) => buildFill(env, slices, cap, minPlate, range, t - shift, null, end, { choice: keep !== undefined, keep, spread: false, aim: true }),
+    gfa: reached.disp,
+    capped: reached.capped,
+    range: [range[0], t],
+    t,
+  };
+}
+
+/** A straight tower candidate under "Most sellable area". */
+export interface SlimAim extends AimCut {
+  n: number;
+  prepared: Prepared;
+}
+
+/**
+ * B under "Most sellable area": every level (plate and floors), each with its cut as today (the deepest that passes)
+ * and the shallowest cut whose floors still reach the cap. On a fixed number of floors a deeper cut never sells
+ * less until the cap is reached, so these two are the cuts worth scoring. Levels that cannot beat the best so far
+ * (an upper bound from the cap, the plate and its lit area) are skipped, starting from the design with the most
+ * floor area (`beat`); only candidates estimated to beat it are returned, best first.
+ */
+export function slimAim(env: Env, slices: Poly[], cap: Cap, minPlate: number, keepBest: number, beat: { sellable: number; floors: number }, trims: LevelTrims = new Map()): SlimAim[] {
+  if (!slices.length) return [];
+  const share = env.input.sellableShare;
+  const groundConvex = isConvexPoly(slices[0]);
+  const a0 = polyArea(slices[0]);
+  const capPlain = usableOf(env, cap.disp, [{ area: cap.disp, lit: 1 }]).usable.sellable;
+  // A bound for each level from areas alone (no rule is applied, so no cut that passes can do better): the tower
+  // floors scored at the full plate and at the shallowest cut that reaches the cap (on a fixed number of floors the
+  // score rises with the cut until the cap is reached, then the plates only get deeper), plus what a base as large
+  // as the ground slice could add on its one floor.
+  const levels = slices.map((tower, k) => {
+    const n = k + 1;
+    const range = depthRange(env, tower);
+    const areaAt = (t: number): number => {
+      const h = below(env, t);
+      return areaHalfPlane(tower, h.n, h.c);
+    };
+    const scoreAt = (t: number): number => {
+      const at = areaAt(t);
+      const rows = fillRows(Array.from({ length: n }, () => at), cap, minPlate);
+      const lit = litAt(env, tower, t);
+      return (rows.areas.length ? sellableEstimate(env, rows.areas, () => lit) : 0) + Math.floor(share * Math.max(0, a0 - at) + 1e-9);
+    };
+    let ub = scoreAt(range[1]);
+    if (n * areaAt(range[1]) >= cap.disp) {
+      let lo = range[0];
+      let hi = range[1];
+      for (let i = 0; i < BISECT / 2; i++) {
+        const mid = (lo + hi) / 2;
+        if (n * areaAt(mid) >= cap.disp) hi = mid;
+        else lo = mid;
+      }
+      ub = Math.max(ub, scoreAt(hi));
+    }
+    // Never more than the plain figure at the cap; one parking space in hand, since fewer units can free a space.
+    ub = Math.min(ub, capPlain) + MODEL.parkingAreaPerSpace;
+    // The fewest floors the level can stand on: its largest plates (a cut only adds floors).
+    const fewest = fillRows([Math.max(a0, areaAt(range[1])), ...Array.from({ length: n - 1 }, () => areaAt(range[1]))], cap, minPlate).areas.length;
+    return { n, ub, fewest };
+  });
+  levels.sort((x, y) => y.ub - x.ub || x.fewest - y.fewest || x.n - y.n);
+  const found: SlimAim[] = [];
+  let best: AimCut = { t: Infinity, ...beat };
+  for (const { n, ub, fewest } of levels) {
+    // Skip a level that cannot sell more, nor as much on fewer floors.
+    if (ub < best.sellable || (ub <= best.sellable + MODEL.parkingAreaPerSpace && fewest >= best.floors)) continue;
+    const tower = slices[n - 1];
+    const range = depthRange(env, tower);
+    for (const podium of [false, true]) {
+      if (podium && n === 1) continue;
+      const evalAt = memoAt((t: number): Candidate => {
+        const tp = clipBelow(env, tower, t);
+        if (!tp) return fromPoly(null, []);
+        const at = polyArea(tp);
+        if (!podium) return fromPoly(tp, Array.from({ length: n }, () => at));
+        const g = searchBase(env, slices[0], tp);
+        return fromPoly(g, [g ? polyArea(g) : 0, ...Array.from({ length: n - 1 }, () => at)]);
+      });
+      const key = `${n}:${podium}`;
+      let trim = trims.get(key);
+      if (trim === undefined) {
+        // A coarser cut than B's own search (a 4,096th of the plate's depth): the design is built and checked exactly.
+        const f = searchTrim(env, evalAt, range, cap, minPlate, isConvexPoly(tower) && groundConvex, {}, AIM_TRIM_STEPS);
+        trim = f ? { t: f.t, cause: f.cause, base: evalAt(f.t).potential[0] ?? 0 } : null;
+        trims.set(key, trim);
+      }
+      if (trim === null) continue;
+      const tt = trim.t;
+      // Scored on areas: the tower plate cut at t, and the base as found at the cut that passes, less what the
+      // tower gives up (the block to the road stays). No clipping per score.
+      const towerAt = (t: number): number => {
+        const h = below(env, t);
+        return areaHalfPlane(tower, h.n, h.c);
+      };
+      const base = trim.base;
+      const potentialAt = (t: number): number[] => {
+        const at = towerAt(t);
+        return podium ? [Math.max(at, base - (towerAt(tt) - at)), ...Array.from({ length: n - 1 }, () => at)] : Array.from({ length: n }, () => at);
+      };
+      // The base's lit share, measured once on the base found at the cut that passes.
+      let baseLit = 1;
+      if (podium) {
+        const g = evalAt(tt).ground();
+        if (g) baseLit = Math.min(1, litArea(g, env.usefulDepth) / Math.max(1e-9, polyArea(g)));
+      }
+      const score = (t: number): AimCut => {
+        const rows = fillRows(potentialAt(t), cap, minPlate);
+        const lit = litAt(env, tower, t);
+        return { t, sellable: rows.areas.length ? sellableEstimate(env, rows.areas, (k) => (podium && k === 0 ? baseLit : lit)) : 0, floors: rows.areas.length };
+      };
+      let top = score(tt);
+      if (fillRows(potentialAt(tt), cap, minPlate).capped) {
+        // The shallowest cut whose floors still reach the cap.
+        let lo = range[0];
+        let hi = tt;
+        for (let i = 0; i < BISECT / 2; i++) {
+          const mid = (lo + hi) / 2;
+          if (fillRows(potentialAt(mid), cap, minPlate).disp >= cap.disp) hi = mid;
+          else lo = mid;
+        }
+        const shallow = score(hi);
+        if (hi < tt && aimBetter(shallow, top)) top = shallow;
+      }
+      const pick = { n, podium, cause: trim.cause, range };
+      const t = top.t;
+      const cand: SlimAim = {
+        ...top,
+        n,
+        prepared: {
+          build: (shift) => buildSlim(env, slices, cap, minPlate, pick, t - shift),
+          fallback: podium ? (shift) => buildSlim(env, slices, cap, minPlate, pick, t - shift, true) : undefined,
+          gfa: fillRows(potentialAt(t), cap, minPlate).disp,
+          range: [range[0], t],
+          t,
+        },
+      };
+      if (mayBeat(cand, beat)) found.push(cand);
+      if (aimBetter(cand, best)) best = cand;
+      break;
+    }
+  }
+  return found.sort((x, y) => (aimBetter(x, y) ? -1 : aimBetter(y, x) ? 1 : 0)).slice(0, keepBest);
 }

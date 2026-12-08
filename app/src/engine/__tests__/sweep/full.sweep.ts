@@ -11,12 +11,15 @@ import type { CaseReport } from './run';
 const N = Number(process.env.SWEEP_N ?? 1000);
 const SEED = Number(process.env.SWEEP_SEED ?? 1);
 const OUT = process.env.SWEEP_OUT ?? null;
+/** SWEEP_AIM=sellable runs every case (and every case it is compared with) under "Most sellable area". */
+const AIM = process.env.SWEEP_AIM === 'sellable' ? ('sellable' as const) : null;
 
 it(`sweep of ${N} cases`, () => {
   const reports: CaseReport[] = [];
   const t0 = performance.now();
   for (let k = 0; k < N; k++) {
-    const c = makeCase(SEED * 100000 + k);
+    const c0 = makeCase(SEED * 100000 + k);
+    const c = AIM ? { ...c0, settings: { ...c0.settings, aim: AIM }, inputs: { ...c0.inputs, aim: AIM } } : c0;
     reports.push(sweepCase(c, { directions: true, limits: k % 2 === 0, determinism: k % 10 === 0 }));
   }
   const ms = performance.now() - t0;
