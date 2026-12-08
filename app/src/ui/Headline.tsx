@@ -1,8 +1,9 @@
 // The headline strip above the results: the selected design's key numbers and one sentence on what
 // limits the plot. Fixed size, tabular figures, so nothing moves when the numbers change. A figure with
 // a definition is a button: tap, click or Enter shows the definition; Escape or a second press hides it.
+// The sentence is never cut: it wraps, and past three lines a More button opens the rest.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { shownDesign, useResultsStore } from '../state/results';
 import { useCaseStore } from '../state/store';
 import { AlertIcon } from './icons';
@@ -41,6 +42,54 @@ function FigureCell({ f, open, onToggle }: { f: Figure; open: boolean; onToggle(
       ) : null}
     </div>
   );
+}
+
+/** Lines of the sentence shown before More is pressed. */
+export const SENTENCE_LINES = 3;
+
+/** The sentence in full; past SENTENCE_LINES lines (`long`) the rest is hidden until More is pressed. */
+export function SentenceView({ text, long, open, onToggle, id, textRef }: { text: string; long: boolean; open: boolean; onToggle(): void; id: string; textRef?: Ref<HTMLParagraphElement> }) {
+  return (
+    <div className="headline-sentence-box">
+      <p ref={textRef} id={id} className={`headline-sentence${long && !open ? ' is-folded' : ''}`}>
+        {text}
+      </p>
+      {long ? (
+        <button type="button" className="button is-quiet is-small sentence-more" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+          {open ? 'Less' : 'More'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Measures the sentence at the panel's width and keeps it whole. */
+function LimitSentence({ text }: { text: string }) {
+  const id = useId();
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  // A new sentence starts folded.
+  const [shownText, setShownText] = useState(text);
+  if (shownText !== text) {
+    setShownText(text);
+    setOpen(false);
+  }
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const line = parseFloat(getComputedStyle(el).lineHeight);
+      setLong(Number.isFinite(line) && el.scrollHeight > SENTENCE_LINES * line + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+
+  return <SentenceView text={text} long={long} open={open} onToggle={() => setOpen(!open)} id={id} textRef={ref} />;
 }
 
 export function Headline() {
@@ -108,7 +157,7 @@ export function Headline() {
           </span>
         </p>
       ) : (
-        <p className="headline-sentence">{view ? view.sentence : result ? (trackRefusal(result) ?? '') : ''}</p>
+        <LimitSentence text={view ? view.sentence : result ? (trackRefusal(result) ?? '') : ''} />
       )}
     </section>
   );

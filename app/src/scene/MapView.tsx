@@ -2,7 +2,7 @@
 // plot is pushed to the map straight from store subscriptions, not through React renders, so dragging
 // stays at frame rate. The snapping index is built once, after the site data arrives.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Corner, LngLat } from '../types';
@@ -25,6 +25,8 @@ import { PlotHandles } from './PlotHandles';
 import { DrawTools, type DrawPreview } from './DrawTools';
 import { placeAction } from './handlePick';
 import { DeedPlacer } from '../deed/DeedPlacer';
+import { COVER_FADE_MS, whenFirstFrame } from './firstFrame';
+import { MapCover } from './MapCover';
 
 /** How long a refused corner's hint stays, ms. */
 const PLACE_HINT_MS = 2500;
@@ -83,6 +85,8 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
   const dimension = useCaseStore((s) => s.dimension);
   const bundleRef = useRef(bundle);
   const snapIndex = useRef<SnapIndex | null>(null);
+  /** Until the map's first frame a cover in the ground colour shows, then fades and goes. */
+  const [cover, setCover] = useState<'shown' | 'fading' | 'gone'>('shown');
 
   useEffect(() => {
     const el = box.current;
@@ -93,6 +97,11 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     ctl.setPadding(setup.padding);
     controller.current = ctl;
     const { map } = ctl;
+    let coverTimer: number | undefined;
+    const offFirstFrame = whenFirstFrame(map, () => {
+      setCover('fading');
+      coverTimer = window.setTimeout(() => setCover('gone'), COVER_FADE_MS);
+    });
     const store = useCaseStore.getState;
     let pointer: LngLat | null = null;
     let preview: DrawPreview | null = null;
@@ -368,6 +377,8 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     setup.onController(ctl);
     return () => {
       setup.onController(null);
+      offFirstFrame();
+      window.clearTimeout(coverTimer);
       unsubscribe();
       unsubCross();
       container.removeEventListener('keydown', onKey, { capture: true });
@@ -403,5 +414,10 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
   useEffect(() => controller.current?.setPadding(padding), [padding]);
   useEffect(() => controller.current?.setDimension(dimension), [dimension]);
 
-  return <div ref={box} className="map" role="application" aria-label="3D map of the plot and its surroundings" />;
+  return (
+    <>
+      <div ref={box} className="map" role="application" aria-label="3D map of the plot and its surroundings" />
+      {cover === 'gone' ? null : <MapCover fading={cover === 'fading'} padding={padding} />}
+    </>
+  );
 }

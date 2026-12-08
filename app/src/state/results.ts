@@ -21,7 +21,10 @@ export interface ResultsState {
   problems: Problem[];
   /** The shown result does not match the current input (invalid input, or an answer still pending). */
   stale: boolean;
+  /** The design on screen. Follows the rule in `withResult` below. */
   selected: DesignId | null;
+  /** The design the user picked by hand, or null while the tool chooses. Kept while it is not offered. */
+  picked: DesignId | null;
   /** Track whose allowed space is drawn: always the selected design's track. */
   track: TrackId;
   /** Rule family highlighted on the map. */
@@ -51,6 +54,7 @@ export interface ResultsState {
   startFresh(): void;
   markStale(): void;
   clear(): void;
+  /** A pick by hand (a design card, the assistant, Undo of either): it stays while it is offered. */
   selectDesign(id: DesignId): void;
   toggleFamily(f: RuleFamily): void;
   setFamily(f: RuleFamily | null): void;
@@ -79,6 +83,7 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
   problems: [],
   stale: false,
   selected: null,
+  picked: null,
   track: 'tower',
   family: null,
   push: null,
@@ -93,7 +98,7 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
   applyResult: (result, inputs, current, settled = current) => {
     const s = get();
     // The first current result for a new plot starts on the default design, with compare and push off.
-    if (s.fresh && current) set({ ...withResult({ ...s, selected: null, compare: null }, result), fresh: false, push: null, pushed: null, pushFailed: false, pushNote: null });
+    if (s.fresh && current) set({ ...withResult({ ...s, selected: null, picked: null, compare: null }, result), picked: null, fresh: false, push: null, pushed: null, pushFailed: false, pushNote: null });
     else set(withResult(s, result));
     set({ resultFor: inputs, problems: [], stale: !current, ...(settled ? { committed: result } : {}) });
   },
@@ -114,13 +119,13 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
   markStale: () => {
     if (!get().stale) set({ stale: true });
   },
-  clear: () => set({ result: null, resultFor: null, committed: null, problems: [], stale: false, selected: null, family: null, push: null, pushed: null, pushFailed: false, pushNote: null, compare: null }),
+  clear: () => set({ result: null, resultFor: null, committed: null, problems: [], stale: false, selected: null, picked: null, family: null, push: null, pushed: null, pushFailed: false, pushNote: null, compare: null }),
 
   selectDesign: (id) => {
     const s = get();
     const d = s.result?.designs.find((x) => x.id === id);
     if (!d || !d.available) return;
-    set({ selected: id, track: d.track, push: null, pushed: null, pushFailed: false, pushNote: null, compare: s.compare === id ? null : s.compare });
+    set({ selected: id, picked: id, track: d.track, push: null, pushed: null, pushFailed: false, pushNote: null, compare: s.compare === id ? null : s.compare });
   },
   toggleFamily: (f) => set((s) => ({ family: s.family === f ? null : f })),
   setFamily: (family) => set({ family }),
@@ -135,9 +140,17 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
   openDialog: (dialog) => set({ dialog }),
 }));
 
-/** The selection after a new result: keep the picked design when it is still offered. */
+/**
+ * The design on screen after a new result. The rule:
+ * - While the tool chooses (no pick by hand), the screen shows the default design (`defaultDesign`) of
+ *   every result. So when an input change withdraws that design and the tool moves to another, it moves
+ *   back once the best design is offered again (a tower refused for a narrow road, then allowed).
+ * - A design picked by hand stays on screen for as long as it is offered. While it is not offered the
+ *   screen shows the default design, and the pick comes back when the design is offered again.
+ * - A new plot (drawn, the example, a share link) forgets the pick: the tool chooses again.
+ */
 function withResult(s: ResultsState, result: EngineResult): Pick<ResultsState, 'result' | 'selected' | 'track' | 'compare'> {
-  const keep = s.selected ? result.designs.find((d) => d.id === s.selected && d.available) : undefined;
+  const keep = s.picked ? result.designs.find((d) => d.id === s.picked && d.available) : undefined;
   const pick = keep ?? defaultDesign(result);
   const compare = s.compare && s.compare !== pick?.id && result.designs.some((d) => d.id === s.compare && d.available) ? s.compare : null;
   return { result, selected: pick?.id ?? null, track: pick?.track ?? allowedTrack(result), compare };

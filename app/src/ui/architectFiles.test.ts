@@ -60,7 +60,8 @@ describe('a new plot starts on the design with the most floor area', () => {
 
   it('keeps the pick for the same plot, and drops it for a new one', () => {
     const s = useResultsStore.getState();
-    useResultsStore.setState({ result, selected: 'C', compare: 'B', fresh: false });
+    // C picked by hand: a pick the tool made itself would follow the default design.
+    useResultsStore.setState({ result, selected: 'C', picked: 'C', compare: 'B', fresh: false });
     s.applyResult(result, {} as never, true);
     expect(useResultsStore.getState().selected).toBe('C');
     useResultsStore.getState().startFresh();

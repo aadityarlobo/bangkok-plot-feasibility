@@ -170,14 +170,25 @@
 }
 
 .headline-sentence {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
   min-height: calc(3 * 1.4em);
   font-size: 14px;
   line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+/* Past three lines: three whole lines show, and More opens the rest. Never an ellipsis. */
+.headline-sentence.is-folded {
+  max-height: calc(3 * 1.4em);
+  overflow: hidden;
+}
+
+.headline-sentence-box {
+  display: grid;
+  justify-items: start;
+}
+
+.sentence-more {
+  margin-left: -12px;
 }
 
 .headline-sentence.is-fail {
