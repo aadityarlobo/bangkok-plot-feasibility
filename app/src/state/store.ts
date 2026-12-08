@@ -8,6 +8,7 @@ import { cornersFrom, insertCorner as splitEdge, mergeCloseCorners, moveCorner, 
 import { fitArea, MAX_SIDE_M, MIN_SIDE_M, rectCorners, samePlot, withIds, type PlotShape, type RectFrame } from './roadRect';
 import { readThemePreference, saveThemePreference, type ThemePreference } from './theme';
 import { drawState } from './drawCheck';
+import { edgesFor } from './edgeCache';
 import { DRAW_MIN_ZOOM } from './view';
 
 export type Dimension = '2d' | '3d';
@@ -157,7 +158,7 @@ export const useCaseStore = create<CaseState>()((set, get) => {
 
   const details = () => {
     const { site, inputs } = get();
-    return site ? resolveEdges(inputs, site) : [];
+    return site ? edgesFor(inputs, site) : [];
   };
 
   const setEdge = (cornerId: string, edge: EdgeInput) => patchInputs({ edges: { ...get().inputs.edges, [cornerId]: edge } });

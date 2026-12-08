@@ -19,6 +19,7 @@ import { roadLabelData, siteGeoJson } from './geojson';
 import { Overlay3D, OVERLAY_LAYER, type OverlayPart } from './overlay3d';
 import { addPlotFill, addPlotLines, EMPTY_PLOT, PLOT_LAYER, recolourPlot, updatePlot, type PlotView } from './plotLayers';
 import { emptySolids, OPACITY_FADE, putSolids, recolourSolids, solidLayerId, type Solid, type SolidLayerOptions, type SolidSet } from './solidLayers';
+import { FrontBuildings, type FrontView } from './frontBuildings';
 
 // MapLibre 6 loads its worker from a separate file; Vite bundles it and gives its address.
 setWorkerUrl(workerUrl);
@@ -88,7 +89,13 @@ export class MapController {
   private readonly tones = new Map<string, ColourToken[]>();
   /** Height of the tallest thing drawn on the plot, m: what a fit keeps in view. */
   private frameHeight = 0;
-  private lastFit: { points: readonly LngLat[]; bearing: number; at: number } | null = null;
+  /**
+   * The last fit, redone if the panels or the building's height change soon after. `side` is the bearing
+   * the clearest side was chosen around (the road side), or null when the bearing was given.
+   */
+  private lastFit: { points: readonly LngLat[]; bearing: number; at: number; side: number | null } | null = null;
+  /** Buildings between the camera and the plot, drawn see-through. */
+  private readonly front: FrontBuildings;
 
   constructor(container: HTMLElement, theme: Theme) {
     this.theme = theme;
@@ -104,6 +111,8 @@ export class MapController {
       fadeDuration: reducedMotion() ? 0 : 200,
     });
     this.overlay = new Overlay3D(container);
+    this.front = new FrontBuildings(this.map);
+    this.front.onOutlines = (segments) => this.overlay.set('front', segments.length ? { lines: [{ segments, colour: '--crossing-outline', alpha: 0.8, width: 1.5 }] } : null);
     this.map.on('style.load', () => this.install());
     // The dark base map names a "wood-pattern" fill its sprite does not carry. Supply an empty (transparent)
     // image for any such name, so the layer draws nothing, as before, without a console warning.
@@ -121,11 +130,14 @@ export class MapController {
     }
     // For the headless checks only: the map, so a script can wait for it to settle.
     if (import.meta.env.DEV || import.meta.env.VITE_SCENE_PROBE) (window as unknown as { __map?: MlMap }).__map = this.map;
+    // For the headless checks only: the controller, so a script can turn the see-through buildings off and on.
+    if (import.meta.env.DEV) (window as unknown as { __ctl?: MapController }).__ctl = this;
   }
 
   destroy(): void {
     cancelAnimationFrame(this.tween);
     for (const off of this.orbitOff) off();
+    this.front.destroy();
     this.overlay.destroy();
     this.map.remove();
   }
@@ -149,8 +161,12 @@ export class MapController {
 
   /** Keeps road and station names out of a circle round the plot, where they would paint over the result. */
   setLabelClearance(c: { centre: LngLat; radius: number } | null): void {
-    const same = c && this.clearance && c.centre[0] === this.clearance.centre[0] && c.centre[1] === this.clearance.centre[1] && c.radius === this.clearance.radius;
-    if (same || (!c && !this.clearance)) return;
+    // Rebuilding the road names re-cuts every road line, so a small move is let pass (a corner drag moves the
+    // centre a little on every answer): within 8 m, and a radius no larger and at most 15 m smaller. The
+    // 25 m margin round the plot covers the difference.
+    const old = this.clearance;
+    const close = c && old && Math.hypot(...makeProjection(old.centre).toXY(c.centre)) < 8 && c.radius <= old.radius && c.radius > old.radius - 15;
+    if (close || (!c && !old)) return;
     this.clearance = c;
     this.applyClearance();
   }
@@ -216,6 +232,7 @@ export class MapController {
     if (this.bundle === bundle) return;
     const first = this.bundle === null;
     this.bundle = bundle;
+    this.front.setSite(bundle.site, siteGeoJson(bundle));
     // Open on the whole zone, unless a plot (from a link) is already there to look at.
     if (first && !this.plot.ring.length) this.resetView(true);
     if (this.installed && !this.contextAdded) this.addContext();
@@ -231,11 +248,19 @@ export class MapController {
     this.ghosts = ids;
     this.crossing = crossing;
     if (this.contextAdded) setGhosts(this.map, ids, crossing);
+    // Called when the plot settles (never per frame of a drag): the buildings that may stand in front of it.
+    this.front.setPlot(this.plot.ring, [...ids, ...crossing]);
   }
 
   /** The point a plain drag turns the view around (the plot's centre), or null with no plot. */
   setOrbitTarget(at: LngLat | null): void {
     this.orbitTarget = at;
+    this.syncFront();
+  }
+
+  /** Buildings are drawn see-through in front of the plot only in the 3D view of a finished plot. */
+  private syncFront(): void {
+    this.front.setEnabled(this.orbiting && this.contextAdded);
   }
 
   /** True when a plain drag orbits the plot: a plot exists, the view is 3D and no plot is being drawn. */
@@ -245,12 +270,15 @@ export class MapController {
 
   /** Turns the view by `deg` around the plot (or the view centre), easing unless motion is reduced. */
   turnBy(deg: number): void {
+    // The user's own turn: a late refit must not undo it.
+    this.lastFit = null;
     const around = this.orbitTarget ?? undefined;
     this.map.easeTo({ bearing: this.map.getBearing() + deg, around: around ? { lng: around[0], lat: around[1] } : undefined, duration: reducedMotion() ? 0 : 350 });
   }
 
   /** Tilts the view by `deg` within the orbit range. */
   tiltBy(deg: number): void {
+    this.lastFit = null;
     const pitch = Math.min(ORBIT_PITCH.max, Math.max(ORBIT_PITCH.min, this.map.getPitch() + deg));
     this.map.easeTo({ pitch, duration: reducedMotion() ? 0 : 200 });
   }
@@ -410,6 +438,7 @@ export class MapController {
       if (opts.restore && back) this.map.easeTo({ pitch: this.dimension === '2d' ? 0 : back.pitch, bearing: back.bearing, duration });
     }
     this.applyFlat();
+    this.syncFront();
   }
 
   /** Draws extruded solids under one layer id, replacing what that id drew before. */
@@ -483,18 +512,24 @@ export class MapController {
   setFrameHeight(h: number): void {
     if (Math.abs(h - this.frameHeight) < 0.5) return;
     this.frameHeight = h;
+    this.front.setTop(h);
     this.refit();
   }
 
   private refit(): void {
     const f = this.lastFit;
-    if (f && performance.now() - f.at < REFIT_WINDOW) this.fitTo(f.points, f.bearing, false, f.at);
+    if (!f || performance.now() - f.at >= REFIT_WINDOW) return;
+    // The building's height may have arrived since: the clearest side is chosen again for it.
+    const bearing = f.side === null ? f.bearing : this.clearestSide(f.points, f.side);
+    this.fitTo(f.points, bearing, false, f.at);
+    if (this.lastFit) this.lastFit.side = f.side;
   }
 
   setDimension(d: Dimension): void {
     if (d === this.dimension) return;
     this.dimension = d;
     this.applyFlat();
+    this.syncFront();
     const duration = reducedMotion() ? 0 : 500;
     if (this.drawMode) return;
     if (d === '2d') {
@@ -517,11 +552,36 @@ export class MapController {
    */
   fitTo(points: readonly LngLat[], bearing = this.map.getBearing(), instant = false, at = performance.now()): void {
     if (!points.length) return;
-    this.lastFit = { points, bearing, at };
+    this.lastFit = { points, bearing, at, side: null };
+    const v = this.fitView(points, bearing);
+    if (v) this.map.easeTo({ center: v.centre, zoom: v.zoom, pitch: v.pitch, bearing, duration: instant || reducedMotion() ? 0 : 800 });
+  }
+
+  /**
+   * Frames a plot from its clearest side: of the view from across the road (`roadBearing`, or the current
+   * bearing with no road) and the views from the other three sides, the one with the fewest and lowest
+   * existing buildings standing in front of the plot. The road view wins a tie.
+   */
+  fitPlot(points: readonly LngLat[], roadBearing: number | null, instant = false): void {
+    if (!points.length) return;
+    const side = roadBearing ?? this.map.getBearing();
+    this.fitTo(points, this.clearestSide(points, side), instant);
+    if (this.lastFit) this.lastFit.side = side;
+  }
+
+  /** Of the four sides around `side` (it first), the bearing with the clearest view of the plot. */
+  private clearestSide(points: readonly LngLat[], side: number): number {
+    if (this.dimension !== '3d' || this.drawMode) return side;
+    const turn = (d: number) => ((((side + d) % 360) + 540) % 360) - 180;
+    return this.front.clearestBearing([0, 90, 180, 270].map(turn), (b) => this.fitView(points, b));
+  }
+
+  /** The camera a fit to some points at a bearing would set, or null before the map has a size. */
+  private fitView(points: readonly LngLat[], bearing: number): FrontView | null {
     const canvas = this.map.getCanvas();
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
-    if (!W || !H) return;
+    if (!W || !H) return null;
     const phone = W < 700;
     const m = phone ? 16 : 40;
     const p = this.padding;
@@ -567,21 +627,26 @@ export class MapController {
     const sc = (s0 + s1) / 2 + ((top - bottom) / 2) * mppAt;
     const v = pitch ? sc / Math.cos(rad) : sc;
     const target = proj.toLngLat([uc * rightAx[0] + v * upAx[0], uc * rightAx[1] + v * upAx[1]]);
-    this.map.easeTo({ center: target, zoom, pitch, bearing, duration: instant || reducedMotion() ? 0 : 800 });
+    return { centre: target, zoom, pitch, bearing };
   }
 
-  /** Back to the plot (or the whole zone) from the default angle. */
+  /** Back to the plot from its clearest side (or to the whole zone from the default angle). */
   resetView(instant = false): void {
-    const target = this.plot.ring.length ? this.plot.ring : (this.bundle?.site.zone.polygons.flatMap((p) => p[0]) ?? []);
+    if (!this.plot.ring.length) {
+      this.fitTo(this.bundle?.site.zone.polygons.flatMap((p) => p[0]) ?? [], BEARING, instant);
+      return;
+    }
     const roads = this.plot.edges.flatMap((e, i) => (e.kind === 'road' ? [i] : []));
-    this.fitTo(target, (this.plot.ring.length ? bearingFromRoad(this.plot.ring, roads) : null) ?? BEARING, instant);
+    this.fitPlot(this.plot.ring, bearingFromRoad(this.plot.ring, roads) ?? BEARING, instant);
   }
 
   zoomBy(delta: number): void {
+    this.lastFit = null;
     this.map.easeTo({ zoom: this.map.getZoom() + delta, duration: reducedMotion() ? 0 : 250 });
   }
 
   resetNorth(): void {
+    this.lastFit = null;
     this.map.easeTo({ bearing: 0, duration: reducedMotion() ? 0 : 300 });
   }
 
@@ -640,6 +705,8 @@ export class MapController {
     setFlatBuildings(this.map, this.flat);
     if (this.contextOpacity !== 1) setBuildingsOpacity(this.map, this.contextOpacity);
     this.applyClearance();
+    this.front.reapply();
+    this.syncFront();
   }
 
   private applyClearance(): void {

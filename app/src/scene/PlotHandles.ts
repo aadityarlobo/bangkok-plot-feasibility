@@ -3,10 +3,18 @@
 // (arrows nudge 0.5 m, Shift for 5 m; Delete removes; Enter selects, or closes on the first corner).
 // Dragging passes the raw pointer position and whether Alt is held; the caller snaps it. An edge's middle
 // dot adds a corner when pressed, or when dragged adds one and drags it.
+//
+// While corners are being placed, a placed corner is shown but takes no press (handlePick.ts): a tap near
+// it reaches the map and places a corner. Only the first corner takes presses, from three corners on, to
+// close the outline. On a finished plot, a press where two handles' areas overlap goes to the nearer centre.
+//
+// A dragged handle follows the pointer on every move; the store, the edges and the engine request run at
+// most once per animation frame, and the release position is always applied.
 
 import { Marker, type Map as MlMap } from 'maplibre-gl';
 import type { Corner, LngLat } from '../types';
 import { makeProjection } from '../data/geo';
+import { cornerTakesPress, nearestHandle, type HandleSpot } from './handlePick';
 
 export interface HandleCallbacks {
   beginDrag(id: string): void;
@@ -33,6 +41,15 @@ export interface HandleView {
   canClose: boolean;
 }
 
+interface Handle {
+  marker: Marker;
+  el: HTMLButtonElement;
+  /** Where the marker was last put, so an unchanged handle is not moved again. */
+  at: LngLat | null;
+  /** Starts a press on this handle (pointer capture and all). */
+  begin(e: PointerEvent): void;
+}
+
 const DRAG_THRESHOLD_PX = 4;
 
 function stopMapGestures(el: HTMLElement): void {
@@ -42,8 +59,8 @@ function stopMapGestures(el: HTMLElement): void {
 }
 
 export class PlotHandles {
-  private readonly corners = new Map<string, { marker: Marker; el: HTMLButtonElement }>();
-  private readonly mids = new Map<string, { marker: Marker; el: HTMLButtonElement }>();
+  private readonly corners = new Map<string, Handle>();
+  private readonly mids = new Map<string, Handle>();
   private view: HandleView = { corners: [], closed: false, selected: null, kinds: {}, canClose: false };
 
   private readonly map: MlMap;
@@ -57,14 +74,17 @@ export class PlotHandles {
   update(view: HandleView): void {
     this.view = view;
     const n = view.corners.length;
+    const drawing = !view.closed;
     const seen = new Set<string>();
     view.corners.forEach((c, i) => {
       seen.add(c.id);
       const h = this.corners.get(c.id) ?? this.makeCorner(c.id);
-      h.marker.setLngLat(c.at);
+      this.place(h, c.at);
       const closes = view.canClose && i === 0;
       h.el.classList.toggle('is-selected', view.selected === c.id);
       h.el.classList.toggle('is-closer', closes);
+      // A placed corner takes no press while drawing, so a tap near it places the next corner.
+      h.el.classList.toggle('is-inert', !cornerTakesPress(i, drawing, n));
       h.el.setAttribute('aria-label', closes ? 'First corner. Press to close the outline' : `Corner ${i + 1} of ${n}`);
       h.el.setAttribute('aria-pressed', String(view.selected === c.id));
     });
@@ -81,8 +101,9 @@ export class PlotHandles {
         const next = view.corners[(i + 1) % n];
         midSeen.add(c.id);
         const h = this.mids.get(c.id) ?? this.makeMid(c.id);
-        h.marker.setLngLat([(c.at[0] + next.at[0]) / 2, (c.at[1] + next.at[1]) / 2]);
-        h.el.dataset.kind = view.kinds[c.id] ?? 'neighbour';
+        this.place(h, [(c.at[0] + next.at[0]) / 2, (c.at[1] + next.at[1]) / 2]);
+        const kind = view.kinds[c.id] ?? 'neighbour';
+        if (h.el.dataset.kind !== kind) h.el.dataset.kind = kind;
         h.el.setAttribute('aria-label', `Add a corner on edge ${i + 1}`);
       });
     }
@@ -100,13 +121,44 @@ export class PlotHandles {
     this.mids.clear();
   }
 
-  private lngLatAt(e: PointerEvent): LngLat {
+  /** Moves a marker, only when its position changed (most handles stay put during a drag). */
+  private place(h: Handle, at: LngLat): void {
+    if (h.at && h.at[0] === at[0] && h.at[1] === at[1]) return;
+    h.at = at;
+    h.marker.setLngLat(at);
+  }
+
+  private pointAt(e: PointerEvent): { x: number; y: number } {
     const rect = this.map.getCanvasContainer().getBoundingClientRect();
-    const p = this.map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  private lngLatAt(e: PointerEvent): LngLat {
+    const { x, y } = this.pointAt(e);
+    const p = this.map.unproject([x, y]);
     return [p.lng, p.lat];
   }
 
-  private makeCorner(id: string): { marker: Marker; el: HTMLButtonElement } {
+  /**
+   * The handle a press on `own` belongs to. On a finished plot, where 44 px areas overlap, the handle with
+   * the nearer centre; while drawing, the one pressed (only the first corner takes presses then).
+   */
+  private route(e: PointerEvent, own: Handle): void {
+    if (!this.view.closed) {
+      own.begin(e);
+      return;
+    }
+    const { x, y } = this.pointAt(e);
+    const spots: HandleSpot<Handle>[] = [];
+    for (const h of [...this.corners.values(), ...this.mids.values()]) {
+      if (!h.at) continue;
+      const p = this.map.project(h.at);
+      spots.push({ key: h, x: p.x, y: p.y });
+    }
+    (nearestHandle(x, y, spots) ?? own).begin(e);
+  }
+
+  private makeCorner(id: string): Handle {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'map-handle is-corner';
@@ -124,14 +176,19 @@ export class PlotHandles {
       pending = null;
     };
 
-    el.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const begin = (e: PointerEvent) => {
       e.stopPropagation();
       e.preventDefault();
       el.focus({ preventScroll: true });
       el.setPointerCapture(e.pointerId);
       start = { x: e.clientX, y: e.clientY };
       dragging = false;
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      this.route(e, h);
     });
     el.addEventListener('pointermove', (e) => {
       if (!start) return;
@@ -142,6 +199,9 @@ export class PlotHandles {
       }
       pending = this.lngLatAt(e);
       alt = e.altKey;
+      // The handle itself follows the pointer on every move; the rest waits for the next frame.
+      h.at = pending;
+      marker.setLngLat(pending);
       if (!frame) frame = requestAnimationFrame(flush);
     });
     const finish = (e: PointerEvent, cancelled: boolean) => {
@@ -150,6 +210,11 @@ export class PlotHandles {
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       if (dragging) {
         if (frame) cancelAnimationFrame(frame);
+        // The release position is the last one: always applied.
+        if (!cancelled) {
+          pending = this.lngLatAt(e);
+          alt = e.altKey;
+        }
         flush();
         this.cb.endDrag(id);
       } else if (!cancelled) {
@@ -162,7 +227,7 @@ export class PlotHandles {
     el.addEventListener('keydown', (e) => this.onKey(e, id));
 
     const marker = new Marker({ element: el, anchor: 'center' }).setLngLat([0, 0]).addTo(this.map);
-    const h = { marker, el };
+    const h: Handle = { marker, el, at: null, begin };
     this.corners.set(id, h);
     return h;
   }
@@ -191,7 +256,7 @@ export class PlotHandles {
     this.cb.nudge(id, proj.toLngLat(d));
   }
 
-  private makeMid(id: string): { marker: Marker; el: HTMLButtonElement } {
+  private makeMid(id: string): Handle {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'map-handle is-mid';
@@ -199,7 +264,6 @@ export class PlotHandles {
     stopMapGestures(el);
     let start: { x: number; y: number } | null = null;
     let dragId: string | null = null;
-    let dragged = false;
     let frame = 0;
     let pending: LngLat | null = null;
     let alt = false;
@@ -208,14 +272,18 @@ export class PlotHandles {
       if (pending && dragId) this.cb.drag(dragId, pending, alt);
       pending = null;
     };
-    el.addEventListener('pointerdown', (e) => {
+    const begin = (e: PointerEvent) => {
       e.stopPropagation();
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
       start = { x: e.clientX, y: e.clientY };
       dragId = null;
-      dragged = false;
+    };
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      this.route(e, h);
     });
     el.addEventListener('pointermove', (e) => {
       if (!start) return;
@@ -223,37 +291,49 @@ export class PlotHandles {
       if (!dragId) {
         const ll = marker.getLngLat();
         dragId = this.cb.beginInsertDrag(id, [ll.lng, ll.lat]);
-        dragged = true;
       }
       pending = this.lngLatAt(e);
       alt = e.altKey;
+      // The new corner's own handle follows the pointer on every move.
+      const moving = this.corners.get(dragId);
+      if (moving) {
+        moving.at = pending;
+        moving.marker.setLngLat(pending);
+      }
       if (!frame) frame = requestAnimationFrame(flush);
     });
-    const finish = (e: PointerEvent) => {
+    const finish = (e: PointerEvent, cancelled: boolean) => {
       if (!start) return;
       start = null;
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       if (dragId) {
         if (frame) cancelAnimationFrame(frame);
+        if (!cancelled) {
+          pending = this.lngLatAt(e);
+          alt = e.altKey;
+        }
         flush();
         this.cb.endDrag(dragId);
         dragId = null;
+      } else if (!cancelled) {
+        // A press without a drag adds a corner at the middle. Done here, not on click: a press routed here
+        // from an overlapping handle gets no click of its own.
+        const ll = marker.getLngLat();
+        this.cb.insert(id, [ll.lng, ll.lat]);
       }
     };
-    el.addEventListener('pointerup', finish);
-    el.addEventListener('pointercancel', finish);
+    el.addEventListener('pointerup', (e) => finish(e, false));
+    el.addEventListener('pointercancel', (e) => finish(e, true));
     el.addEventListener('click', (e) => {
       e.stopPropagation();
-      // A drag already added its corner; a plain press or Enter adds one at the middle.
-      if (dragged) {
-        dragged = false;
-        return;
-      }
+      // A pointer press added its corner on release; Enter or Space on the focused dot (a click with no
+      // pointer, detail 0) adds one here.
+      if (e.detail !== 0) return;
       const ll = marker.getLngLat();
       this.cb.insert(id, [ll.lng, ll.lat]);
     });
     const marker = new Marker({ element: el, anchor: 'center' }).setLngLat([0, 0]).addTo(this.map);
-    const h = { marker, el };
+    const h: Handle = { marker, el, at: null, begin };
     this.mids.set(id, h);
     return h;
   }

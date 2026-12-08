@@ -6,6 +6,7 @@ import type { MapController, Padding } from '../scene/MapController';
 import { MapView } from '../scene/MapView';
 import { useCaseStore } from '../state/store';
 import { useResultsStore } from '../state/results';
+import { useViewStore } from '../state/view';
 import { useUrlSync } from '../state/useUrlSync';
 import { BottomSheet, SHEET_PEEK_SHARE, type SheetSize } from './BottomSheet';
 import { DrawBar } from './DrawBar';
@@ -30,13 +31,16 @@ import { useTheme } from './useTheme';
 
 const PANEL = 372;
 const MARGIN = 16;
+/** Phone: the band under the map credit kept for the first-use orbit tip (map.css .is-orbit-tip), px. */
+const PHONE_TIP_BAND = 48;
 
-function paddingFor(layout: Layout, sheet: SheetSize, rightPanel: boolean): Padding {
+function paddingFor(layout: Layout, sheet: SheetSize, rightPanel: boolean, tipBand: boolean): Padding {
   const side = PANEL + MARGIN * 2;
   if (layout === 'wide') return { top: MARGIN, left: side, right: rightPanel ? side : 84, bottom: 72 };
   if (layout === 'medium') return { top: MARGIN, left: side, right: 84, bottom: 88 };
   const share = sheet === 'peek' ? SHEET_PEEK_SHARE : 0.86;
-  return { top: 64, left: MARGIN, right: 72, bottom: Math.round(window.innerHeight * share) };
+  // Until the orbit tip is over, the plot is framed below it, so the tip never covers the plot or design.
+  return { top: 64 + (tipBand ? PHONE_TIP_BAND : 0), left: MARGIN, right: 72, bottom: Math.round(window.innerHeight * share) };
 }
 
 export function App() {
@@ -51,7 +55,8 @@ export function App() {
   const hasResult = useResultsStore((s) => s.result?.tracks != null);
   const bundle = load.status === 'ready' ? load.bundle : null;
   const ready = bundle !== null;
-  const padding = useMemo(() => paddingFor(layout, sheet, closed), [layout, sheet, closed]);
+  const tipBand = useViewStore((s) => !s.orbitTipDone);
+  const padding = useMemo(() => paddingFor(layout, sheet, closed, tipBand), [layout, sheet, closed, tipBand]);
 
   useEffect(() => {
     if (bundle) useCaseStore.getState().setSite(bundle.site);

@@ -40,7 +40,13 @@ export interface ResultsState {
 
   /** `settled`: the result is for the outline as it is now, after any drag was released. */
   applyResult(result: EngineResult, inputs: CaseInputs, current: boolean, settled?: boolean): void;
-  applyProblems(problems: Problem[]): void;
+  /**
+   * The current inputs cannot be evaluated. Mid-drag (`keepGreyed`) the last settled result stays, greyed,
+   * so the outline being dragged keeps its picture; otherwise no result is shown at all.
+   */
+  applyProblems(problems: Problem[], keepGreyed?: boolean): void;
+  /** No result: drops the result (figures, cards, checklist, floor table, map solids), keeping the problems and the pick. */
+  dropResult(): void;
   /** A new plot: forget the picked design, compare and push when its first result comes. */
   startFresh(): void;
   markStale(): void;
@@ -92,11 +98,18 @@ export const useResultsStore = create<ResultsState>()((set, get) => ({
     set({ resultFor: inputs, problems: [], stale: !current, ...(settled ? { committed: result } : {}) });
   },
 
-  // An invalid outline shows the last settled result, greyed, never a frame the user did not release.
-  applyProblems: (problems) => {
+  // Mid-drag, an invalid outline shows the last settled result, greyed, never a frame the user did not
+  // release. Settled, an invalid case shows no result: nothing of an earlier one stays beside "No result".
+  applyProblems: (problems, keepGreyed = false) => {
     const s = get();
+    if (!keepGreyed) {
+      set({ problems });
+      get().dropResult();
+      return;
+    }
     set({ problems, stale: true, ...(s.committed && s.result !== s.committed ? withResult(s, s.committed) : {}) });
   },
+  dropResult: () => set({ result: null, resultFor: null, committed: null, stale: false, push: null, pushed: null, pushFailed: false, pushNote: null }),
   startFresh: () => set({ fresh: true }),
   markStale: () => {
     if (!get().stale) set({ stale: true });

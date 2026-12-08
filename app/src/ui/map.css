@@ -544,6 +544,22 @@
   z-index: 1;
 }
 
+/* While corners are placed, a placed corner is shown but takes no press: a tap near it places the next one. */
+.map-handle.is-inert {
+  pointer-events: none;
+}
+
+/*
+ * Phone: the first-use orbit tip sits at the top of the map, under the credit and clear of the map tools,
+ * in a band the plot's framing keeps free (App paddingFor), so it never covers the plot or the design.
+ */
+.app.is-phone .draw-bar.is-orbit-tip {
+  top: 48px;
+  bottom: auto;
+  right: 68px;
+  padding: var(--space-2) var(--space-3);
+}
+
 /* Phone: the draw bar's words take their own line, the controls the line under them. */
 .app.is-phone .draw-bar {
   flex-wrap: wrap;

@@ -1,9 +1,12 @@
-// The one error on screen (see firstProblem), shown next to the control that fixes it.
+// Marks the control that fixes the one error on screen (see firstProblem). The reason itself is said once,
+// in the headline (Headline.tsx), so here it is only a pointer.
 
 import type { ProblemCode } from '../engine';
 import { useResultsStore } from '../state/results';
 import { AlertIcon } from './icons';
-import { firstProblem, problemSentence } from './view/model';
+import { firstProblem } from './view/model';
+
+export const FIX_HERE = 'Change this to get a result.';
 
 interface Props {
   codes: readonly ProblemCode[];
@@ -16,9 +19,9 @@ export function ProblemNote({ codes, edges }: Props) {
   if (!first || !codes.includes(first.code)) return null;
   if (edges && (first.edgeIndex === undefined || !edges.includes(first.edgeIndex))) return null;
   return (
-    <p className="message is-fail" role="alert">
+    <p className="message is-fail">
       <AlertIcon />
-      <span>{problemSentence(first)}</span>
+      <span>{FIX_HERE}</span>
     </p>
   );
 }
