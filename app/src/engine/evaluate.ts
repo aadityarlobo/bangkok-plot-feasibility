@@ -207,6 +207,23 @@ function bonusFacts(env: Env): BonusFacts | null {
   return { pct, route: env.input.bonusRoute, extraArea: areaDown(env.farRatio * env.plotArea) - plain, condition: bonusCondition(env, plain) };
 }
 
+/**
+ * A bonus that buys a design nothing says so (DECISIONS 64): with the bonus applied, a design whose floor area
+ * is no more than the cap without it gains nothing from the bonus, and its limit names the rule that stops it.
+ */
+function bonusUnused(env: Env, designs: Design[], stops: (Stop | null)[]): Design[] {
+  const pct = env.input.bonusPct;
+  if (pct <= 0) return designs;
+  const plain = areaDown(env.zone.far * env.plotArea);
+  return designs.map((d, i) => {
+    if (!d.available || !d.valid || d.floorArea > plain || !d.limit) return d;
+    const rule = (RULES as Record<string, { label: string } | undefined>)[d.limit.ruleId]?.label;
+    const why = stops[i]?.choice ? 'It keeps more ground open than the rules ask, by choice.' : rule ? `Rule that stops it: ${rule}.` : `${d.limit.short}.`;
+    const line = `The ${pct}% bonus adds no floor area to this design: it stops at ${fmtInt(d.floorArea)} sq m, ${d.floorArea === plain ? 'exactly' : 'under'} the ${fmtInt(plain)} sq m allowed without the bonus. ${why}`;
+    return { ...d, notes: [line, ...d.notes] };
+  });
+}
+
 export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
   let problems: Problem[];
   try {
@@ -243,7 +260,7 @@ export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
       attribution: main === tower ? attrTower : attrLow,
       attributionByTrack: { tower: attrTower ?? emptyAttribution('tower'), lowrise: attrLow ?? emptyAttribution('lowrise') },
       bonus: bonusFacts(env),
-      designs: [...tower.designs, ...low.designs],
+      designs: bonusUnused(env, [...tower.designs, ...low.designs], [...tower.stops, ...low.stops]),
     };
   } catch (e) {
     return invalid(input, [

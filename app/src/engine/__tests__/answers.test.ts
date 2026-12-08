@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate } from '../evaluate';
 import type { Design, EngineResult } from '../types';
+import { makeInput, neighbour, rect, road, SITE } from './kit';
 import { caseFromLink, engineInput, EXAMPLE_LINK, SITE_DATA } from './sweep/site';
 
 const T = '&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
@@ -64,5 +65,22 @@ describe('a bonus with no route keeps the result without it (DECISIONS 63)', () 
     const r = ex(20, 'water');
     expect(r.tracks?.tower.cap).toBe(16834);
     expect(r.bonus?.pct).toBe(20);
+  });
+});
+
+describe('a bonus that buys a design nothing says so (DECISIONS 64)', () => {
+  it('on the example, 20% by water raises the cap to 16,834 sq m but A stays at 13,320: the line names the planted share', () => {
+    const r = evaluate(engineInput({ ...caseFromLink(EXAMPLE_LINK), bonusPct: 20, bonusRoute: 'water' }), SITE_DATA);
+    const a = design(r, 'A');
+    expect([a.floorArea, a.floorsCount]).toEqual([13320, 21]);
+    expect(a.notes[0]).toBe('The 20% bonus adds no floor area to this design: it stops at 13,320 sq m, under the 14,028 sq m allowed without the bonus. Rule that stops it: Planted share of open space.');
+    expect(design(r, 'D').notes[0]).toMatch(/by choice\.$/);
+  });
+  it('a design that gains from the bonus has no such line', () => {
+    const r = evaluate(makeInput(rect(60, 80), [road(30), neighbour(), neighbour(), neighbour()], { bonusPct: 20, bonusRoute: 'water' }), SITE);
+    const a = design(r, 'A');
+    // 60 x 80 = 4,800 sq m; without the bonus the cap is 4,800 x 8 = 38,400 sq m.
+    expect(a.floorArea).toBeGreaterThan(38400);
+    expect(a.notes.some((n) => n.includes('bonus adds no floor area'))).toBe(false);
   });
 });
