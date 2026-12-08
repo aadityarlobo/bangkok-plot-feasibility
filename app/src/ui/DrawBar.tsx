@@ -2,7 +2,8 @@
 // Corner by corner: Finish stays disabled, with the reason, until the outline is closed, inside the zone and
 // within the size limits; the Snap switch turns corner snapping off (as holding Alt does).
 // From the road: the step (start, frontage, depth), a hint when something is refused or the road bends,
-// Back and Cancel. From a building: what to press, and Cancel.
+// Back and Cancel. From a building: what to press, and Cancel. From a deed: where to press, the turn
+// buttons and Cancel (back to the reading).
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useCaseStore } from '../state/store';
@@ -10,6 +11,8 @@ import { DRAW_MIN_ZOOM, ORBIT_TIP_MS, useViewStore } from '../state/view';
 import { useResultsStore } from '../state/results';
 import { drawState } from '../state/drawCheck';
 import { useDrawFlow, type RoadStep } from '../state/drawFlow';
+import { TURN_STEP_DEG, useDeedStore } from '../deed/deedStore';
+import { TurnLeftIcon, TurnRightIcon } from './icons';
 
 const coarse = (): boolean => window.matchMedia('(pointer: coarse)').matches;
 
@@ -87,7 +90,18 @@ export function DrawBar() {
 
   if (way !== 'corners') {
     const tooFar = zoom < DRAW_MIN_ZOOM;
-    const text = tooFar ? 'Zoom in to a street first.' : way === 'road' ? roadText(step) : coarse() ? 'Tap a building to start from its outline.' : 'Press a building to start from its outline.';
+    const text = tooFar
+      ? 'Zoom in to a street first.'
+      : way === 'road'
+        ? roadText(step)
+        : way === 'deed'
+          ? coarse()
+            ? 'Tap where the plot meets its road.'
+            : 'Move the plot to its road and press to place it.'
+          : coarse()
+            ? 'Tap a building to start from its outline.'
+            : 'Press a building to start from its outline.';
+    const turn = (deg: number) => useDeedStore.getState().turn(deg);
     return (
       <div className="draw-bar glass" role="status">
         <div className="draw-lines">
@@ -101,6 +115,16 @@ export function DrawBar() {
           ) : null}
         </div>
         <div className="draw-actions">
+          {way === 'deed' ? (
+            <>
+              <button type="button" className="icon-button" onClick={() => turn(-TURN_STEP_DEG)} aria-label={`Turn ${TURN_STEP_DEG} degrees anticlockwise`} title={`Turn ${TURN_STEP_DEG}° anticlockwise`}>
+                <TurnLeftIcon />
+              </button>
+              <button type="button" className="icon-button" onClick={() => turn(TURN_STEP_DEG)} aria-label={`Turn ${TURN_STEP_DEG} degrees clockwise`} title={`Turn ${TURN_STEP_DEG}° clockwise`}>
+                <TurnRightIcon />
+              </button>
+            </>
+          ) : null}
           {way === 'road' && step !== 'start' ? (
             <button type="button" className="button" onClick={() => useDrawFlow.getState().back()}>
               Back

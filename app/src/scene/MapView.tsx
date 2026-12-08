@@ -24,6 +24,7 @@ import { PLOT_LAYER, type PlotView } from './plotLayers';
 import { PlotHandles } from './PlotHandles';
 import { DrawTools, type DrawPreview } from './DrawTools';
 import { placeAction } from './handlePick';
+import { DeedPlacer } from '../deed/DeedPlacer';
 
 /** How long a refused corner's hint stays, ms. */
 const PLACE_HINT_MS = 2500;
@@ -106,10 +107,17 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       preview = p;
       ctl.setPlot(plotView(store(), pointer, preview));
     });
+    // Placing a plot read from a deed: it shares the drawing tools' preview.
+    const placer = new DeedPlacer(map, getIndex, (p) => {
+      preview = p;
+      ctl.setPlot(plotView(store(), pointer, preview));
+    });
+    placer.freeCentre = () => ctl.freeCentre();
     // For the headless checks only: the drawing tools (pointer-move timing) and the plot as the app reads it.
     if (import.meta.env.DEV) {
       const w = window as unknown as Record<string, unknown>;
       w.__draw = tools;
+      w.__deed = placer;
       w.__plot = () => {
         const s = store();
         const ring = s.inputs.plot.map((c) => c.at);
@@ -207,6 +215,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         // A new way, or the end of drawing: nothing half-pulled stays on the map.
         tools.resetRoad();
         tools.hideSnap();
+        placer.reset();
         if (preview) {
           preview = null;
           draw();
@@ -224,6 +233,12 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         map.getCanvas().style.cursor = s.drawing ? 'crosshair' : '';
         if (s.drawing) map.doubleClickZoom.disable();
         else map.doubleClickZoom.enable();
+      }
+      if (s.drawing && s.drawWay === 'deed' && (!prev.drawing || prev.drawWay !== 'deed')) {
+        // The deed plot shows at once, in the middle of the open map, so a phone can see it before the tap.
+        const c = ctl.freeCentre();
+        const ll = map.unproject([c.x, c.y]);
+        placer.move([ll.lng, ll.lat]);
       }
       if (fit) {
         // Look at the plot from across its road, unless another side has fewer and lower buildings in front.
@@ -261,6 +276,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         const touch = typeof TouchEvent !== 'undefined' && e.originalEvent instanceof TouchEvent;
         if (s.drawWay === 'corners') placeCorner(raw, e.originalEvent.altKey, touch || (e.originalEvent as PointerEvent).pointerType === 'touch');
         else if (s.drawWay === 'building') tools.buildingPress(raw);
+        else if (s.drawWay === 'deed') placer.press(raw);
         // "From the road" reads the pointer itself (DrawTools), so a drag along the road does not pan the map.
         return;
       }
@@ -280,6 +296,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
           ctl.setPlot(plotView(s, pointer, preview));
           tools.lastMoveMs = performance.now() - t0;
         } else if (s.drawWay === 'building') tools.buildingMove(raw);
+        else if (s.drawWay === 'deed') placer.hover(raw);
       } else if (map.getLayer(PLOT_LAYER.hit)) {
         const over = map.queryRenderedFeatures(e.point, { layers: [PLOT_LAYER.hit] }).length > 0;
         map.getCanvas().style.cursor = over ? 'pointer' : '';
@@ -317,6 +334,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       const { raw, pt } = crossPoint();
       if (s.drawWay === 'corners') placeCorner(raw, false, true);
       else if (s.drawWay === 'building') tools.buildingPress(raw);
+      else if (s.drawWay === 'deed') placer.press(raw);
       else tools.roadPress(raw, pt);
     };
     const onKeyMove = () => {
@@ -326,6 +344,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       const { raw, pt } = crossPoint();
       if (s.drawWay === 'road') tools.roadMove(raw, pt);
       else if (s.drawWay === 'building') tools.buildingMove(raw);
+      else if (s.drawWay === 'deed') placer.move(raw);
     };
     container.addEventListener('keydown', onKey, { capture: true });
     map.getCanvas().addEventListener('focus', showCross);
@@ -355,6 +374,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       map.off('moveend', onKeyMove);
       window.clearTimeout(hintTimer);
       tools.destroy();
+      placer.destroy();
       handles.destroy();
       ctl.destroy();
       controller.current = null;

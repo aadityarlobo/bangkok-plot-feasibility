@@ -6,7 +6,7 @@ Put a plot on a map of Sukhumvit Soi 23 to 53 (Bangkok zone ย.10-4), confirm t
 
 Live: https://bangkok-plot-feasibility-orpin.vercel.app
 
-Three ways to enter a plot: pull it from the road (frontage, then depth, or type them and the deed area), place it corner by corner with corners snapping to surveyed lines, or start from a building's outline. The chosen design prints as a short summary and downloads as IFC, DXF or OBJ for an architect.
+From a deed: give a photo, scan or PDF of the title deed; an AI model reads the plot's outline and area (measured in `research/deed-reading.md`), you check them on the paper and place the plot on its road. Three ways to draw a plot by hand: pull it from the road (frontage, then depth, or type them and the deed area), place it corner by corner with corners snapping to surveyed lines, or start from a building's outline. The chosen design prints as a short summary and downloads as IFC, DXF or OBJ for an architect.
 
 It is a feasibility study, not a permit check.
 

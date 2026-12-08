@@ -1,5 +1,5 @@
-// The plot: its area in sq m and in rai, ngan and square wah, the three ways to make it (from the road,
-// corner by corner, from a building) and the example. A plot made from the road keeps Frontage and Depth
+// The plot: its area in sq m and in rai, ngan and square wah, the ways to make it (from the title deed first,
+// then from the road, corner by corner, from a building) and the example. A plot made from the road keeps Frontage and Depth
 // fields while it is still that untouched rectangle; the deed area reshapes such a rectangle to match, and
 // otherwise stays as a comparison line. Undo steps back through all of these, fields included.
 
@@ -18,14 +18,18 @@ import { ProblemNote } from './ProblemNote';
 import { NumberField } from './controls/NumberField';
 import { Segmented } from './controls/Segmented';
 import { Switch } from './controls/Switch';
+import { DeedEntry } from '../deed/DeedEntry';
+import { DeedReview } from '../deed/DeedReview';
+import { useDeedStore } from '../deed/deedStore';
 
-const WAYS: { way: DrawWay; label: string }[] = [
+const WAYS: { way: Exclude<DrawWay, 'deed'>; label: string }[] = [
   { way: 'road', label: 'From the road' },
   { way: 'corners', label: 'Corner by corner' },
   { way: 'building', label: 'From a building' },
 ];
 
 const DRAWING_HELP: Record<DrawWay, string> = {
+  deed: 'Keyboard: move the map with the arrow keys, then press Space to place the plot at the cross. Escape goes back to the reading.',
   road: 'Keyboard: move the map with the arrow keys, then press Space at the cross for the start, the frontage end and the depth.',
   corners: 'Close on the first corner or press Enter. Hold Alt to place a corner without snapping.',
   building: 'Keyboard: move the map with the arrow keys, then press Space with the cross on a building.',
@@ -39,14 +43,13 @@ function WayButtons({ ready, onPick }: { ready: boolean; onPick?: () => void }) 
         <button
           key={way}
           type="button"
-          className={`button${way === 'road' ? ' is-primary is-way' : ''}`}
+          className="button"
           onClick={() => {
             onPick?.();
             s().startDrawing(way);
           }}
           disabled={!ready}
         >
-          {way === 'road' ? <PenIcon /> : null}
           {label}
         </button>
       ))}
@@ -182,6 +185,8 @@ export function PlotSection({ ready }: { ready: boolean }) {
   const canRedo = useCaseStore((s) => s.future.length > 0);
   const committedArea = useResultsStore((s) => s.committed?.plot?.area ?? null);
   const snapOn = useCaseStore((s) => s.snapOn);
+  const deedShape = useDeedStore((s) => s.shape !== null);
+  const deedBusy = useDeedStore((s) => s.phase === 'reading' || s.error !== null);
   const [redrawOpen, setRedraw] = useState(false);
   // The choice of ways closes when drawing starts or the plot goes.
   const redraw = redrawOpen && closed && !drawing;
@@ -205,7 +210,7 @@ export function PlotSection({ ready }: { ready: boolean }) {
       </div>
 
       {!closed && !drawing ? (
-        <p className="lead">Press the road edge, move along the frontage, then into the block.</p>
+        <p className="lead">Start from the title deed, or draw the plot on the map.</p>
       ) : drawing && way !== 'corners' ? null : (
         <div className={`figure${f.crosses ? ' is-stale' : ''}`} aria-live="polite">
           <p className="figure-main num">{shown === null ? (closed ? '-' : 'No outline yet') : `${formatOneDp(shown)} sq m`}</p>
@@ -234,12 +239,15 @@ export function PlotSection({ ready }: { ready: boolean }) {
           </div>
         </>
       ) : !closed ? (
+        <>
+        <DeedEntry ready={ready} />
         <div className="actions is-ways">
           <WayButtons ready={ready} />
           <button type="button" className="button" onClick={() => s().loadCase(exampleCase(s().inputs))} disabled={!ready}>
             Load example
           </button>
         </div>
+        </>
       ) : (
         <>
           <div className="actions">
@@ -250,13 +258,21 @@ export function PlotSection({ ready }: { ready: boolean }) {
             <button type="button" className="button" onClick={() => s().loadCase(exampleCase(s().inputs))} disabled={!ready}>
               Load example
             </button>
+            {deedShape ? (
+              <button type="button" className="button" onClick={() => useDeedStore.getState().placeAgain()} disabled={!ready}>
+                Place again
+              </button>
+            ) : null}
             <button type="button" className="button is-quiet" onClick={() => s().clearPlot()}>
               Clear
             </button>
           </div>
-          {redraw ? (
-            <div className="actions is-ways" role="group" aria-label="Redraw the plot">
-              <WayButtons ready={ready} onPick={() => setRedraw(false)} />
+          {redraw || deedBusy ? (
+            <div className="redraw" role="group" aria-label="Redraw the plot">
+              <DeedEntry ready={ready} />
+              <div className="actions is-ways">
+                <WayButtons ready={ready} onPick={() => setRedraw(false)} />
+              </div>
             </div>
           ) : null}
         </>
@@ -277,6 +293,7 @@ export function PlotSection({ ready }: { ready: boolean }) {
           <Switch label="Snap corners" checked={snapOn} onChange={(on) => s().setSnapOn(on)} hint="Dragged corners land on road and building lines. Hold Alt to place one freely." />
         </>
       ) : null}
+      <DeedReview />
     </section>
   );
 }
