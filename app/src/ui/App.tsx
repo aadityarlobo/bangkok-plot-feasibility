@@ -7,6 +7,7 @@ import { MapView } from '../scene/MapView';
 import { useCaseStore } from '../state/store';
 import { useResultsStore } from '../state/results';
 import { useViewStore } from '../state/view';
+import { AssistBar } from '../assist/AssistBar';
 import { useUrlSync } from '../state/useUrlSync';
 import { BottomSheet, SHEET_PEEK_SHARE, type SheetSize } from './BottomSheet';
 import { DrawBar } from './DrawBar';
@@ -105,6 +106,7 @@ export function App() {
 
       <MapTools controller={controller} theme={layout === 'phone' ? theme : null} />
       <DrawBar />
+      <AssistBar bundle={bundle} layout={layout} theme={theme} sheetFull={sheet === 'full'} />
       {layout === 'phone' ? <p className="map-credit glass">© OpenStreetMap, OpenFreeMap, BMA</p> : <SourcesBar meta={bundle?.meta ?? null} />}
       <MapView bundle={bundle} theme={theme} padding={padding} onController={setController} />
       <SourcesPanel meta={bundle?.meta ?? null} />

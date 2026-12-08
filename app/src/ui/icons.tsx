@@ -32,3 +32,6 @@ export const PrintIcon = () => <Icon><path d="M6 7V3.5h8V7M6 14H4a1 1 0 0 1-1-1V
 export const ExternalIcon = () => <Icon><path d="M11 4h5v5M16 4l-7 7M14 11.5V16H4V6h4.5" /></Icon>;
 export const DownloadIcon = () => <Icon><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12" /></Icon>;
 export const DocIcon =() => <Icon><path d="M5.5 2.8h6l3 3v11.4h-9z" /><path d="M11.5 2.8v3h3M8 10h4.5M8 13h4.5" /></Icon>;
+export const MicIcon = () => <Icon><rect x="7.5" y="2.8" width="5" height="9.2" rx="2.5" /><path d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7v2.5" /></Icon>;
+export const SendIcon = () => <Icon><path d="M10 16V4.5M5 9.5l5-5 5 5" /></Icon>;
+export const StopIcon = () => <Icon><rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" /></Icon>;

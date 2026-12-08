@@ -1,0 +1,193 @@
+/* The "say it or type it" bar. Wide and medium: centred over the map, above the sources bar, between the
+   panels. Phone: above the bottom sheet, clear of the map tools; with the keyboard open it rides on top
+   of the keyboard (AssistBar sets its bottom). */
+
+.assist {
+  position: absolute;
+  left: 404px;
+  right: 404px;
+  bottom: 80px;
+  z-index: 11;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-bar);
+}
+
+.app.is-medium .assist {
+  right: 84px;
+}
+
+.app.is-wide.no-plot .assist {
+  right: 76px;
+}
+
+.app.is-phone .assist {
+  left: 12px;
+  right: 68px;
+  bottom: calc(44dvh + 16px);
+  max-width: none;
+}
+
+.app.is-phone .assist.is-raised {
+  right: 12px;
+}
+
+.assist-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.assist-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  color: var(--ink);
+  font: inherit;
+  /* 16 px keeps phones from zooming in on focus. */
+  font-size: 16px;
+}
+
+.assist-input::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+.assist-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.assist-mic.is-listening {
+  background: var(--accent-tint);
+  color: var(--ink);
+}
+
+.assist-lang {
+  font-size: 13px;
+  font-weight: 650;
+  background: var(--control-bg);
+}
+
+.assist-send {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.assist-send:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.assist-out {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-0) var(--space-0) 0 var(--space-1);
+}
+
+.app.is-phone .assist-out {
+  max-height: 28dvh;
+}
+
+.assist-out-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.assist-asked {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-top: var(--space-2);
+  font-size: 13px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.assist-close {
+  margin-left: auto;
+}
+
+.assist-live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-bottom: var(--space-0);
+}
+
+.assist-status {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.assist-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assist-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.assist-line > .icon {
+  color: var(--status-pass);
+}
+
+.assist-line.is-not > .icon,
+.assist-line.is-wait > .icon {
+  color: var(--ink-muted);
+}
+
+.assist-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.assist-undo {
+  flex: none;
+  gap: var(--space-0);
+}
+
+.assist-reply {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.assist-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--fail-text);
+}
+
+.assist-error > .icon {
+  margin-top: 1px;
+}
