@@ -653,3 +653,89 @@
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* Folding the side panels: a button in each panel, and a 44 px button at the edge to bring it back. */
+.panel[hidden] {
+  display: none;
+}
+
+.panel-header-tools {
+  display: flex;
+  gap: 2px;
+}
+
+.panel-fold-row {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+
+.panel-unfold {
+  position: absolute;
+  top: 16px;
+  z-index: 10;
+  border-radius: var(--radius-bar);
+}
+
+.panel-unfold-left {
+  left: 16px;
+}
+
+.panel-unfold-right {
+  right: 16px;
+}
+
+.app.right-folded .map-tools {
+  right: 76px;
+}
+
+.app.left-folded .sources,
+.app.left-folded .map-corner-credit {
+  left: 76px;
+}
+
+/* The map's credit: one small line in the bottom corner of the open map. */
+.map-corner-credit {
+  position: absolute;
+  left: 404px;
+  bottom: 2px;
+  z-index: 9;
+}
+
+.credit-button {
+  min-height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--map-label-halo);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.credit-button:hover {
+  color: var(--ink);
+}
+
+.credit-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* The credit line is small; its press target is 44 px tall. */
+.credit-button {
+  position: relative;
+}
+
+.credit-button::after {
+  content: '';
+  position: absolute;
+  inset: -22px 0 -2px;
+}
+
+.panel-right .headline {
+  padding-right: 56px;
+}

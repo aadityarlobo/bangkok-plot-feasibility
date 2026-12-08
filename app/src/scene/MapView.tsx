@@ -57,7 +57,10 @@ function plotView(s: CaseState, pointer: LngLat | null, preview: DrawPreview | n
     const pts = preview.points;
     if (preview.roadEdge) {
       // The road plot being pulled: its frontage in the road colour, the rest as neighbour edges.
-      const edges = pts.length === 2 ? [{ id: 'preview-0', from: pts[0], to: pts[1], kind: 'road' as const }] : pts.map((p, i) => ({ id: `preview-${i}`, from: p, to: pts[(i + 1) % pts.length], kind: i === 0 ? ('road' as const) : ('neighbour' as const) }));
+      const edges =
+        pts.length === 2
+          ? [{ id: 'preview-0', from: pts[0], to: pts[1], kind: 'road' as const }]
+          : pts.map((p, i) => ({ id: `preview-${i}`, from: p, to: pts[(i + 1) % pts.length], kind: i === 0 ? ('road' as const) : ('neighbour' as const) }));
       return { ring: pts.length >= 3 ? pts : [], edges, draft: [], selectedEdge: null, invalid: false };
     }
     return { ring: [], edges: [], draft: [...pts, pts[0]], selectedEdge: null, invalid: false };
@@ -131,7 +134,15 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       w.__plot = () => {
         const s = store();
         const ring = s.inputs.plot.map((c) => c.at);
-        return { ring, area: ring.length >= 3 ? lngLatArea(ring) : null, shape: s.shape?.kind ?? null, deed: s.deedArea, drawing: s.drawing, way: s.drawWay, edges: s.site ? resolveEdges(s.inputs, s.site).map((d) => ({ kind: d.kind, road: d.road?.name ?? null, roadKey: d.roadKey, width: d.width, length: d.length })) : [] };
+        return {
+          ring,
+          area: ring.length >= 3 ? lngLatArea(ring) : null,
+          shape: s.shape?.kind ?? null,
+          deed: s.deedArea,
+          drawing: s.drawing,
+          way: s.drawWay,
+          edges: s.site ? resolveEdges(s.inputs, s.site).map((d) => ({ kind: d.kind, road: d.road?.name ?? null, roadKey: d.roadKey, width: d.width, length: d.length })) : [],
+        };
       };
     }
 
@@ -211,12 +222,22 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       if (!s.site) return;
       const ring = s.inputs.plot.map((c) => c.at);
       const cleared = buildingsOnPlot(s.site, ring);
-      ctl.setGhosts(cleared, crossingBuildings(s.site, ring, cleared).map((b) => b.id));
+      ctl.setGhosts(
+        cleared,
+        crossingBuildings(s.site, ring, cleared).map((b) => b.id),
+      );
     };
 
     const unsubscribe = useCaseStore.subscribe((s, prev) => {
       if (s.draft !== prev.draft) tools.setSuggest(s.drawing && s.drawWay === 'corners' ? fourthCorner(s.draft.map((c) => c.at)) : null);
-      if (s.inputs !== prev.inputs || s.draft !== prev.draft || s.drawing !== prev.drawing || s.selectedEdge !== prev.selectedEdge || s.selectedCorner !== prev.selectedCorner || s.site !== prev.site) {
+      if (
+        s.inputs !== prev.inputs ||
+        s.draft !== prev.draft ||
+        s.drawing !== prev.drawing ||
+        s.selectedEdge !== prev.selectedEdge ||
+        s.selectedCorner !== prev.selectedCorner ||
+        s.site !== prev.site
+      ) {
         draw();
       }
       // Ghosting re-filters 10,000 buildings, so it waits for the drag to end.

@@ -35,3 +35,6 @@ export const DocIcon =() => <Icon><path d="M5.5 2.8h6l3 3v11.4h-9z" /><path d="M
 export const MicIcon = () => <Icon><rect x="7.5" y="2.8" width="5" height="9.2" rx="2.5" /><path d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7v2.5" /></Icon>;
 export const SendIcon = () => <Icon><path d="M10 16V4.5M5 9.5l5-5 5 5" /></Icon>;
 export const StopIcon = () => <Icon><rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" /></Icon>;
+export const PanelLeftIcon = () => <Icon><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M8 4v12" /></Icon>;
+export const PanelRightIcon = () => <Icon><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M12 4v12" /></Icon>;
+export const ChatIcon = () => <Icon><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3h0A1.5 1.5 0 0 1 4 11.5Z" /></Icon>;

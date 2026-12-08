@@ -1,8 +1,8 @@
 // "From a deed" in the Plot section: choose, drop or paste a picture or PDF of the title deed (on a phone,
 // take a picture), then "Reading the deed" with a way to cancel. The review opens as a dialog (DeedReview).
 
-import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { AlertIcon, CrossIcon } from '../ui/icons';
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { AlertIcon, CrossIcon, InfoIcon } from '../ui/icons';
 import { useDeedStore } from './deedStore';
 import './deed.css';
 
@@ -35,6 +35,8 @@ export function DeedEntry({ ready }: { ready: boolean }) {
   const pick = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const [info, setInfo] = useState(false);
+  const infoId = useId();
   const [phone] = useState(() => window.matchMedia('(pointer: coarse)').matches);
 
   const start = (file: File | null) => {
@@ -96,9 +98,24 @@ export function DeedEntry({ ready }: { ready: boolean }) {
             Take a picture
           </button>
         ) : null}
+        <button
+          type="button"
+          className="icon-button deed-info"
+          aria-expanded={info}
+          aria-controls={infoId}
+          aria-label="About reading a deed"
+          title="About reading a deed"
+          onClick={() => setInfo(!info)}
+        >
+          <InfoIcon />
+        </button>
       </div>
-      <p className="field-hint">{phone ? 'A picture or PDF of the title deed.' : 'Choose, drop or paste a picture or PDF of the title deed.'} It is sent to Anthropic's API to be read; this tool does not keep it.</p>
-      <p className="field-hint">{DEED_FILE_NOTE}</p>
+      <div id={infoId} hidden={!info}>
+        <p className="field-hint">
+          {phone ? 'A picture or PDF of the title deed.' : 'Choose, drop or paste a picture or PDF of the title deed.'} It is sent to Anthropic's API to be read; this tool does not keep it.
+        </p>
+        <p className="field-hint">{DEED_FILE_NOTE}</p>
+      </div>
       <input
         ref={pick}
         className="deed-file"

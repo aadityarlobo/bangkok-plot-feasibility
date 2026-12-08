@@ -9,8 +9,18 @@ import { DocIcon, ExternalIcon } from './icons';
 import { Modal } from './Modal';
 import { DATA_CREDIT, dateText, FILE_TEXT, LICENCE_NOTE, legalDocuments, servicePath } from './sourcesText';
 
-export function SourcesBar({ meta, compact = false }: { meta: SiteMeta | null; compact?: boolean }) {
+export function SourcesBar({ meta, compact = false, credit = false }: { meta: SiteMeta | null; compact?: boolean; credit?: boolean }) {
   const openDialog = useResultsStore((s) => s.openDialog);
+  if (credit) {
+    // Over the map: one small line in the corner; the button opens the full sources.
+    return (
+      <footer className="map-corner-credit">
+        <button type="button" className="credit-button" onClick={() => openDialog('sources')} aria-label="Sources: BMA City Planning and OpenStreetMap">
+          BMA, © OpenStreetMap · Sources
+        </button>
+      </footer>
+    );
+  }
   return (
     <footer className={compact ? 'sources-line' : 'sources glass'}>
       <p>
