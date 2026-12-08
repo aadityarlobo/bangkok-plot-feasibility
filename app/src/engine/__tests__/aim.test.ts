@@ -11,7 +11,7 @@ import type { Poly } from '../geom';
 import { litArea } from '../sellable';
 import type { Design, EngineResult } from '../types';
 import { makeInput, neighbour, rect, road, SITE, workedExample } from './kit';
-import { caseFromLink, EXAMPLE_LINK, engineInput, SITE_DATA } from './sweep/site';
+import { caseFromLink, EXAMPLE_LINK, engineInput, OLD_EXAMPLE_LINK, SITE_DATA } from './sweep/site';
 
 const poly = (pts: [number, number][]): Poly => [pts];
 const byId = (r: EngineResult, id: string): Design => r.designs.find((d) => d.id === id)!;
@@ -102,8 +102,17 @@ describe('the two aims', () => {
     expect(JSON.stringify(sell.rules)).toBe(JSON.stringify(most.rules));
   });
 
-  it('the example plot is unchanged under the most floor area: 14,997 sq m, 21 floors, 67.2 m, 9 of 9', () => {
+  it('the example plot under the most floor area: 13,320 sq m, 21 floors, 67.2 m, 9 of 9 (moved 8 Dec, DECISIONS 59)', () => {
     const a = byId(evaluate(engineInput(caseFromLink(EXAMPLE_LINK)), SITE_DATA), 'A');
+    const rows = a.checklist.filter((c) => c.pass !== null);
+    expect([a.floorArea, a.floorsCount, a.height.roofDeck, rows.filter((c) => c.pass).length, rows.length]).toEqual([13320, 21, 67.2, 9, 9]);
+  });
+
+  it('the old example link still opens as the plot it names: 14,997 sq m, 21 floors, 67.2 m, 9 of 9', () => {
+    const r = evaluate(engineInput(caseFromLink(OLD_EXAMPLE_LINK)), SITE_DATA);
+    expect(r.status).toBe('ok');
+    expect(r.plot?.area).toBe(1897.6);
+    const a = byId(r, 'A');
     const rows = a.checklist.filter((c) => c.pass !== null);
     expect([a.floorArea, a.floorsCount, a.height.roofDeck, rows.filter((c) => c.pass).length, rows.length]).toEqual([14997, 21, 67.2, 9, 9]);
   });

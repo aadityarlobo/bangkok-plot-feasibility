@@ -40,7 +40,7 @@ export function AssumptionsSection() {
           required
           // The type's own default is stored as none, so it follows the building type and stays out of the link.
           onChange={(v) => v !== null && set('usefulDepth', v === MODEL.usefulDepth[inputs.buildingType] ? null : v)}
-          hint={`Farthest ${office ? 'lettable' : 'sellable'} space from an outside wall. Guidance: ${MODEL.usefulDepth[inputs.buildingType]} m.`}
+          hint={office ? `The full depth from the outside wall to the core wall, not a daylight limit. Assumed: ${MODEL.usefulDepth.office} m by default, from six Bangkok office towers.` : `The full unit depth from the outside wall to the corridor wall, not a daylight limit. Assumed: ${MODEL.usefulDepth.condo} m by default, from one Sukhumvit project measured by eye.`}
         />
         {office ? null : (
           <NumberField

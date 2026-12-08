@@ -4,7 +4,7 @@ import { formatOneDp } from '../data/units';
 
 const shown = (sqm: number): number => Number(formatOneDp(sqm).replace(/,/g, ''));
 
-/** "Drawn 1,897.6 sq m. Deed 1,900.0 sq m: 2.4 sq m less.", or a match. Uses the numbers as displayed. */
+/** "Drawn 1,753.6 sq m. Deed 1,760.0 sq m: 6.4 sq m less.", or a match. Uses the numbers as displayed. */
 export function deedComparison(area: number, deed: number): { text: string; matches: boolean } {
   const drawn = shown(area);
   const want = shown(deed);

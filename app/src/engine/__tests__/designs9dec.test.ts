@@ -24,14 +24,14 @@ describe('the example plot is unchanged where nothing ties', () => {
   it('A, B, C and D keep their figures', () => {
     const r = fromLink(EXAMPLE_LINK);
     const a = design(r, 'A');
-    expect([a.floorArea, a.floorsCount, a.height.roofDeck, a.far, a.saleableArea]).toEqual([14997, 21, 67.2, 7.9, 8187]);
+    expect([a.floorArea, a.floorsCount, a.height.roofDeck, a.far, a.saleableArea]).toEqual([13320, 21, 67.2, 7.59, 7267]);
     expect(a.checklist.filter((c) => c.pass !== null).every((c) => c.pass)).toBe(true);
     expect(a.checklist.filter((c) => c.pass !== null).length).toBe(9);
     const b = design(r, 'B');
-    expect([b.floorArea, b.floorsCount, b.floors[0].area, b.podiumFloors]).toEqual([13651, 17, 803, 0]);
+    expect([b.floorArea, b.floorsCount, b.floors[0].area, b.podiumFloors]).toEqual([11560, 17, 680, 0]);
     // C is stopped by open space and the 23 m limit, so no other floor count reaches the same total.
-    expect([design(r, 'C').floorArea, design(r, 'C').floorsCount]).toEqual([9296, 7]);
-    expect([design(r, 'D').floorArea, design(r, 'D').floorsCount]).toEqual([7966, 7]);
+    expect([design(r, 'C').floorArea, design(r, 'C').floorsCount]).toEqual([8589, 7]);
+    expect([design(r, 'D').floorArea, design(r, 'D').floorsCount]).toEqual([7364, 7]);
   });
 });
 

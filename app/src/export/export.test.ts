@@ -10,7 +10,6 @@ import { parseNeighbours, parseRoads, parseStations, parseZone } from '../data/p
 import { resolveCase } from '../data/resolve';
 import { evaluate, type Design, type EngineResult } from '../engine';
 import { makeProjection } from '../engine/project';
-import { EXAMPLE_POINTS } from '../ui/examplePlot';
 import { decodeHash, inputsFromLink } from '../state/urlHash';
 import { exportDesign, type ExportFormat } from '.';
 import { STATUS_SENTENCE, TOOL_NAME } from './model';
@@ -25,7 +24,7 @@ const site: SiteData = {
   stations: parseStations(baked('stations')),
 };
 
-const EXAMPLE_LINK = '#v=1&d=2026-12-07&g=bkk2556&p=1005769560,137364410;-392,3777;-3799,-103;-79,-2825;793,-1375&e=r@main:642=15^16;n;n;n;n&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
+const EXAMPLE_LINK = '#v=1&d=2026-12-07&g=bkk2556&p=1005769560,137364410;-392,3777;-3763,-116;335,-2271;343,-1916&e=r@main:642=15^16;n;n;n;n&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
 
 function fromLink(hash: string): EngineResult {
   const d = decodeHash(hash);
@@ -33,7 +32,8 @@ function fromLink(hash: string): EngineResult {
   return evaluate(resolveCase(inputsFromLink(d.link, site), site), site);
 }
 
-const centre: LngLat = [EXAMPLE_POINTS.reduce((s, p) => s + p[0], 0) / EXAMPLE_POINTS.length, EXAMPLE_POINTS.reduce((s, p) => s + p[1], 0) / EXAMPLE_POINTS.length];
+// The mean of the example's corners before it moved on 8 Dec (DECISIONS 59), kept so these plots stay where they were.
+const centre: LngLat = [100.5767094, 13.73659648];
 const near = makeProjection(centre);
 
 /** A plot drawn in metres about the example's centre, the first edge a road of the given width. */
@@ -422,15 +422,15 @@ function checkAll(r: EngineResult): Design[] {
 describe('exportDesign', () => {
   const example = fromLink(EXAMPLE_LINK);
 
-  it('the example case: design A is 14,997 sq m over 21 floors, 67.2 m, and every design parses back to the engine', () => {
+  it('the example case: design A is 13,320 sq m over 21 floors, 67.2 m, and every design parses back to the engine', () => {
     const a = example.designs.find((d) => d.id === 'A') as Design;
-    expect(a.floorArea).toBe(14997);
+    expect(a.floorArea).toBe(13320);
     expect(a.floorsCount).toBe(21);
     expect(a.height.roofDeck).toBe(67.2);
     const ds = checkAll(example);
     expect(ds.some((d) => d.track === 'lowrise')).toBe(true);
     const ifc = exportDesign(example, 'A', 'ifc', { preparedOn: '2026-12-08', link: `https://plot.example${EXAMPLE_LINK}` }).text;
-    for (const s of ['14,997 sq m', 'Floors: 21', '67.2 m', a.name, 'IFCAREAMEASURE(14997.)', 'IFCINTEGER(21)']) expect(ifc).toContain(s);
+    for (const s of ['13,320 sq m', 'Floors: 21', '67.2 m', a.name, 'IFCAREAMEASURE(13320.)', 'IFCINTEGER(21)']) expect(ifc).toContain(s);
   });
 
   it('an L-shaped plot', () => {
