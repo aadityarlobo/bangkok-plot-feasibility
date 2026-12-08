@@ -1200,3 +1200,50 @@ button.legend-item:disabled {
 .app.is-phone .sheet.is-full ~ .map-tools {
   display: none;
 }
+
+/* The road width typed where the card asks for it. */
+.headline-width {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.headline-width > .field-label {
+  grid-column: 1 / -1;
+}
+
+.headline-width-field {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 var(--space-2);
+}
+
+.headline-width-field > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+.headline-width-field > input:focus-visible {
+  outline: none;
+}
+
+.headline-width-field:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.headline-width > .button {
+  min-height: var(--target);
+}
+
+.headline-width > .field-error {
+  grid-column: 1 / -1;
+}

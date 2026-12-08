@@ -7,6 +7,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'r
 import { shownDesign, useResultsStore } from '../state/results';
 import { useCaseStore } from '../state/store';
 import { AlertIcon } from './icons';
+import { useEdgeDetails } from './useEdgeDetails';
+import { readWidth } from './roadWidthEntry';
 import { firstProblem, headlineView, problemSentence, TRACK_LABEL, trackRefusal, type Figure } from './view/model';
 
 const EMPTY = ['Floor area', 'Floors', 'Height', 'Floor area ratio', 'Sellable', 'Checks'];
@@ -92,6 +94,63 @@ function LimitSentence({ text }: { text: string }) {
   return <SentenceView text={text} long={long} open={open} onToggle={() => setOpen(!open)} id={id} textRef={ref} />;
 }
 
+/** The road's legal width, typed where the card asks for it; Enter applies it. */
+function WidthHere({ edge }: { edge: number }) {
+  const details = useEdgeDetails();
+  const key = details[edge]?.roadKey ?? null;
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, [edge]);
+  if (!key) return null;
+  return (
+    <form
+      className="headline-width"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const w = readWidth(text);
+        if (!w.ok) {
+          setError(w.reason);
+          return;
+        }
+        setError(null);
+        useCaseStore.getState().setRoadWidth(key, w.width);
+      }}
+    >
+      <label className="field-label" htmlFor={id}>
+        Legal width, edge {edge + 1}
+      </label>
+      <span className="stepper headline-width-field">
+        <input
+          ref={input}
+          id={id}
+          className="num"
+          type="text"
+          inputMode="decimal"
+          enterKeyHint="done"
+          autoComplete="off"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+        />
+        <span className="stepper-unit">m</span>
+      </span>
+      <button type="submit" className="button is-small">
+        Apply
+      </button>
+      {error ? (
+        <p className="field-error" id={`${id}-error`}>
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
 export function Headline() {
   const result = useResultsStore((s) => s.result);
   const selected = useResultsStore((s) => s.selected);
@@ -156,9 +215,9 @@ export function Headline() {
             {result ? ' The greyed figures are for the outline before this change.' : ''}
           </span>
         </p>
-      ) : (
-        <LimitSentence text={view ? view.sentence : result ? (trackRefusal(result) ?? '') : ''} />
-      )}
+      ) : null}
+      {problem && problem.code === 'road-width-missing' && problem.edgeIndex !== undefined ? <WidthHere edge={problem.edgeIndex} /> : null}
+      {problem ? null : <LimitSentence text={view ? view.sentence : result ? (trackRefusal(result) ?? '') : ''} />}
     </section>
   );
 }
