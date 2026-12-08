@@ -7,6 +7,7 @@ import { MapView } from '../scene/MapView';
 import { useCaseStore } from '../state/store';
 import { useResultsStore } from '../state/results';
 import { useViewStore } from '../state/view';
+import { AssistBar } from '../assist/AssistBar';
 import { useUrlSync } from '../state/useUrlSync';
 import { BottomSheet, SHEET_PEEK_SHARE, type SheetSize } from './BottomSheet';
 import { DrawBar } from './DrawBar';
@@ -33,14 +34,16 @@ const PANEL = 372;
 const MARGIN = 16;
 /** Phone: the band under the map credit kept for the first-use orbit tip (map.css .is-orbit-tip), px. */
 const PHONE_TIP_BAND = 48;
+/** The collapsed "say it or type it" bar and its gap (assist.css), kept clear of the framed plot, px. */
+const ASSIST_BAND = 76;
 
 function paddingFor(layout: Layout, sheet: SheetSize, rightPanel: boolean, tipBand: boolean): Padding {
   const side = PANEL + MARGIN * 2;
-  if (layout === 'wide') return { top: MARGIN, left: side, right: rightPanel ? side : 84, bottom: 72 };
-  if (layout === 'medium') return { top: MARGIN, left: side, right: 84, bottom: 88 };
+  if (layout === 'wide') return { top: MARGIN, left: side, right: rightPanel ? side : 84, bottom: 72 + ASSIST_BAND };
+  if (layout === 'medium') return { top: MARGIN, left: side, right: 84, bottom: 88 + ASSIST_BAND };
   const share = sheet === 'peek' ? SHEET_PEEK_SHARE : 0.86;
   // Until the orbit tip is over, the plot is framed below it, so the tip never covers the plot or design.
-  return { top: 64 + (tipBand ? PHONE_TIP_BAND : 0), left: MARGIN, right: 72, bottom: Math.round(window.innerHeight * share) };
+  return { top: 64 + (tipBand ? PHONE_TIP_BAND : 0), left: MARGIN, right: 72, bottom: Math.round(window.innerHeight * share) + (sheet === 'peek' ? ASSIST_BAND : 0) };
 }
 
 export function App() {
@@ -105,6 +108,7 @@ export function App() {
 
       <MapTools controller={controller} theme={layout === 'phone' ? theme : null} />
       <DrawBar />
+      <AssistBar bundle={bundle} layout={layout} theme={theme} sheetFull={sheet === 'full'} />
       {layout === 'phone' ? <p className="map-credit glass">© OpenStreetMap, OpenFreeMap, BMA</p> : <SourcesBar meta={bundle?.meta ?? null} />}
       <MapView bundle={bundle} theme={theme} padding={padding} onController={setController} />
       <SourcesPanel meta={bundle?.meta ?? null} />

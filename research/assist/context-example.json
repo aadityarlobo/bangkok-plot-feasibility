@@ -1,0 +1,272 @@
+{
+  "inputs": {
+    "buildingType": "condo",
+    "floorToFloorHeight": "3.2 m",
+    "floorAreaBonus": "none",
+    "deedArea": null,
+    "plotMadeBy": "corners",
+    "view": "3d",
+    "theme": "light"
+  },
+  "plot": {
+    "area": "1,897.6 sq m",
+    "areaThai": "1 rai 0 ngan 74.4 sq wah",
+    "corners": 5,
+    "edges": [
+      {
+        "edge": 1,
+        "length": "42.0 m",
+        "faces": "road",
+        "setBy": "auto",
+        "road": "R1"
+      },
+      {
+        "edge": 2,
+        "length": "41.1 m",
+        "faces": "neighbour",
+        "setBy": "auto"
+      },
+      {
+        "edge": 3,
+        "length": "31.3 m",
+        "faces": "neighbour",
+        "setBy": "auto"
+      },
+      {
+        "edge": 4,
+        "length": "17.5 m",
+        "faces": "neighbour",
+        "setBy": "auto"
+      },
+      {
+        "edge": 5,
+        "length": "38.1 m",
+        "faces": "neighbour",
+        "setBy": "auto"
+      }
+    ]
+  },
+  "roads": [
+    {
+      "id": "R1",
+      "name": "Sukhumvit Soi 49",
+      "legalWidth": "15.0 m",
+      "widthFrom": "city road register",
+      "plannedWidth": "16.0 m"
+    }
+  ],
+  "shownDesign": {
+    "title": "A. Full block",
+    "track": "tower",
+    "figures": {
+      "Floor area": "14,997 sq m",
+      "Floors": "21",
+      "Height": "67.2 m (68.4 m with roof)",
+      "Floor area ratio": "7.90",
+      "Sellable": "8,187 sq m",
+      "Checks": "9/9"
+    },
+    "limit": "The floor area cap is reached; the last 183 sq m is too small for another floor."
+  },
+  "checks": [
+    {
+      "rule": "Use: zone ย.10",
+      "result": "pass",
+      "required": "Condominium allowed",
+      "design": "Allowed at any size"
+    },
+    {
+      "rule": "Frontage",
+      "result": "pass",
+      "required": "12.00 m on a road ≥ 10.00 m",
+      "design": "42.00 m on Sukhumvit Soi 49 (15 m)"
+    },
+    {
+      "rule": "Road continues at that width to another public road",
+      "result": "assumed",
+      "required": "Continuous",
+      "design": "Assumed, not verified"
+    },
+    {
+      "rule": "Floor area",
+      "result": "pass",
+      "required": "≤ 15,180 sq m",
+      "design": "14,997 sq m"
+    },
+    {
+      "rule": "Height slope",
+      "result": "pass",
+      "required": "Each floor under 2 × distance to the far side of the road",
+      "design": "68.4 m with roof; limit 68.4 m"
+    },
+    {
+      "rule": "Setbacks",
+      "result": "pass",
+      "required": "6.00 m from every edge (more on planned roads)",
+      "design": "Kept on every edge"
+    },
+    {
+      "rule": "Fire lane",
+      "result": "pass",
+      "required": "6.00 m clear all round, reaching the road",
+      "design": "Fits in the ring around the building"
+    },
+    {
+      "rule": "Open space",
+      "result": "pass",
+      "required": "≥ 600 sq m (4% of the floor area)",
+      "design": "1,099 sq m"
+    },
+    {
+      "rule": "Planted ground",
+      "result": "pass",
+      "required": "≥ 300 sq m (50% of required open space)",
+      "design": "300 sq m"
+    },
+    {
+      "rule": "Road-facing line",
+      "result": "pass",
+      "required": "> 14.27 m (1/8 of perimeter), ≤ 20 m from the road",
+      "design": "30.80 m at up to 6.00 m"
+    }
+  ],
+  "designs": [
+    {
+      "id": "A",
+      "name": "Full block",
+      "available": true,
+      "passesAllChecks": true,
+      "floorArea": "14,997 sq m",
+      "floors": 21,
+      "line": "Reaches the 15,180 sq m floor area cap"
+    },
+    {
+      "id": "B",
+      "name": "Straight tower",
+      "available": true,
+      "passesAllChecks": true,
+      "floorArea": "13,651 sq m",
+      "floors": 17,
+      "line": "Height slope sets plate and height"
+    },
+    {
+      "id": "C",
+      "name": "Low-rise",
+      "available": true,
+      "passesAllChecks": true,
+      "floorArea": "9,296 sq m",
+      "floors": 7,
+      "line": "Open space trims the ground plate"
+    },
+    {
+      "id": "D",
+      "name": "Open low-rise",
+      "available": true,
+      "passesAllChecks": true,
+      "floorArea": "7,966 sq m",
+      "floors": 7,
+      "line": "Keeps extra open space by choice"
+    }
+  ],
+  "comparingWith": null,
+  "notes": [
+    "Assumes the 6 existing buildings are cleared.",
+    "1 neighbouring building crosses the plot outline and is kept. Check the outline. 99 sq m of it is inside the plot.",
+    "Sukhumvit Soi 49 is planned at 16 m: setbacks use 16 m, frontage and slope use 15 m."
+  ],
+  "roadNamesInSiteData": [
+    "Asok Road",
+    "Asok-Din Daeng Road",
+    "New Phetchaburi Road",
+    "Phetchaburi Road",
+    "Phetchaburi Soi 38",
+    "Phetchaburi Soi 38/1",
+    "Ratchadaphisek Road",
+    "Sukhumvit Road",
+    "Sukhumvit Soi 16",
+    "Sukhumvit Soi 18",
+    "Sukhumvit Soi 20",
+    "Sukhumvit Soi 21",
+    "Sukhumvit Soi 22",
+    "Sukhumvit Soi 23",
+    "Sukhumvit Soi 24",
+    "Sukhumvit Soi 25",
+    "Sukhumvit Soi 26",
+    "Sukhumvit Soi 27",
+    "Sukhumvit Soi 28",
+    "Sukhumvit Soi 30",
+    "Sukhumvit Soi 31",
+    "Sukhumvit Soi 32",
+    "Sukhumvit Soi 33",
+    "Sukhumvit Soi 34",
+    "Sukhumvit Soi 36",
+    "Sukhumvit Soi 38",
+    "Sukhumvit Soi 39",
+    "Sukhumvit Soi 40",
+    "Sukhumvit Soi 41",
+    "Sukhumvit Soi 43",
+    "Sukhumvit Soi 45",
+    "Sukhumvit Soi 47",
+    "Sukhumvit Soi 49",
+    "Sukhumvit Soi 49/10",
+    "Sukhumvit Soi 49/11",
+    "Sukhumvit Soi 49/12",
+    "Sukhumvit Soi 49/13",
+    "Sukhumvit Soi 49/14",
+    "Sukhumvit Soi 49/15",
+    "Sukhumvit Soi 49/19",
+    "Sukhumvit Soi 49/2",
+    "Sukhumvit Soi 49/3",
+    "Sukhumvit Soi 49/4",
+    "Sukhumvit Soi 49/5",
+    "Sukhumvit Soi 49/7",
+    "Sukhumvit Soi 49/8",
+    "Sukhumvit Soi 49/9",
+    "Sukhumvit Soi 51",
+    "Sukhumvit Soi 53",
+    "Sukhumvit Soi 55",
+    "Sukhumvit Soi 57",
+    "Sukhumvit Soi 59",
+    "Thong Lo Soi 1",
+    "Thong Lo Soi 10",
+    "Thong Lo Soi 11",
+    "Thong Lo Soi 12",
+    "Thong Lo Soi 13",
+    "Thong Lo Soi 14",
+    "Thong Lo Soi 15",
+    "Thong Lo Soi 16",
+    "Thong Lo Soi 17",
+    "Thong Lo Soi 18",
+    "Thong Lo Soi 2",
+    "Thong Lo Soi 3",
+    "Thong Lo Soi 4",
+    "Thong Lo Soi 5",
+    "Thong Lo Soi 7",
+    "Thong Lo Soi 8",
+    "Thong Lo Soi 9",
+    "ซอย รร.อนุบาลมิตรเด็ก",
+    "ซอยคาวบอย",
+    "ซอยทวีสุข",
+    "ซอยนภาศัพท์ 1",
+    "ซอยนภาศัพท์ 2",
+    "ซอยประชัญคดี",
+    "ซอยประเสริฐเชื่อมซอยนวลน้อย",
+    "ซอยพบมิตร",
+    "ซอยพร้อมจิตร",
+    "ซอยพร้อมพันธ์",
+    "ซอยพร้อมมิตร",
+    "ซอยพร้อมศรี 2",
+    "ซอยพร้อมใจ",
+    "ซอยสุขุมวิท 21 เชื่อมสุขุมวิท 23",
+    "ซอยสุขุมวิท 23 เชื่อมซอยสุขุมวิท 31",
+    "ซอยแยกซอยพร้อมจิตร",
+    "ซอยแยกซอยพร้อมมิตร",
+    "ซอยแยกซอยสุขุมวิท 33",
+    "ซอยแสงชัย",
+    "ถนนกำแพงเพชร 7",
+    "ถนนเลียบคลองบางกะปิ(ถนนเพชรอุทัย)",
+    "สุขุมวิท 19 เชื่อมสุขุมวิท 21 (ช่วงปากซอย)",
+    "สุขุมวิท 19 เชื่อมสุขุมวิท 21 (ช่วงหลังซอย)",
+    "ไปดีมาดีกลาง"
+  ]
+}
