@@ -94,7 +94,7 @@ export function DeedEntry({ ready }: { ready: boolean }) {
           </button>
         ) : null}
       </div>
-      <p className="field-hint">{phone ? 'A picture or PDF of the title deed.' : 'Choose, drop or paste a picture or PDF of the title deed.'} It is sent to an AI model to be read; this tool does not keep it.</p>
+      <p className="field-hint">{phone ? 'A picture or PDF of the title deed.' : 'Choose, drop or paste a picture or PDF of the title deed.'} It is sent to Anthropic's API to be read; this tool does not keep it.</p>
       <input
         ref={pick}
         className="deed-file"

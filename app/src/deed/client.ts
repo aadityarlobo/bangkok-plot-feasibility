@@ -50,6 +50,7 @@ const MESSAGES: Record<string, string> = {
   timeout: 'Reading took too long. Try again, or draw the plot.',
   upstream: 'The deed could not be read just now. Try again, or draw the plot.',
   too_large: 'The file is too large. Use a PDF under 3 MB or a picture.',
+  too_many_pages: 'The PDF has too many pages. Send a PDF of only the page with the drawing, or a picture of it.',
   network: 'The reader could not be reached. Check the connection and try again.',
   unsupported: 'This file cannot be opened here. Use a JPEG, PNG or PDF.',
 };

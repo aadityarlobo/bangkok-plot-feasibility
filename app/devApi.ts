@@ -13,24 +13,37 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const API_DIR = path.resolve(here, '../api');
 /** The dev server stops reading a body past this; each handler's guard sets its own smaller cap. */
 const HARD_CAP_BYTES = 4.5 * 1024 * 1024;
+const BODY_TIMEOUT_MS = 20_000;
 
 const SERVER_ONLY = (key: string) => key === 'ANTHROPIC_API_KEY' || key.startsWith('PLOT_');
 
-function readRaw(req: IncomingMessage): Promise<string | null> {
+function readRaw(req: IncomingMessage): Promise<string | 'too_large' | 'timeout'> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
     let size = 0;
+    // A body that never ends is dropped after a while instead of holding the connection open.
+    const timer = setTimeout(() => {
+      resolve('timeout');
+      req.destroy();
+    }, BODY_TIMEOUT_MS);
     req.on('data', (c: Buffer) => {
       size += c.length;
       if (size > HARD_CAP_BYTES) {
-        resolve(null);
+        clearTimeout(timer);
+        resolve('too_large');
         req.destroy();
         return;
       }
       parts.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
-    req.on('error', reject);
+    req.on('end', () => {
+      clearTimeout(timer);
+      resolve(Buffer.concat(parts).toString('utf8'));
+    });
+    req.on('error', (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
   });
 }
 
@@ -58,7 +71,8 @@ export function devApi(): Plugin {
           const mod = (await server.ssrLoadModule(file)) as { default?: (q: unknown, s: unknown) => Promise<void> };
           if (typeof mod.default !== 'function') return fail(res, 500, 'internal', 'The endpoint has no handler.');
           const raw = await readRaw(req);
-          if (raw === null) return fail(res, 413, 'too_large', 'The request is too large.');
+          if (raw === 'too_large') return fail(res, 413, 'too_large', 'The request is too large.');
+          if (raw === 'timeout') return fail(res, 408, 'timeout', 'The request took too long to arrive.');
           (req as IncomingMessage & { body?: unknown }).body = raw;
           await mod.default(req, res);
         } catch {

@@ -64,10 +64,42 @@ export const ASSIST_TOOL = {
   },
 };
 
-/** The tool's input, checked for shape only: the browser checks each action in full. */
+type PropSchema = { type?: string | string[]; const?: unknown; enum?: unknown[] };
+type ActionSchema = { properties: Record<string, PropSchema>; required: string[] };
+
+function fitsType(v: unknown, t: string): boolean {
+  if (t === 'null') return v === null;
+  if (t === 'string') return typeof v === 'string' && v.length <= 40;
+  if (t === 'number') return typeof v === 'number' && Number.isFinite(v);
+  if (t === 'integer') return typeof v === 'number' && Number.isInteger(v);
+  return false;
+}
+
+/**
+ * True when an action matches one of ACTION_SCHEMAS exactly: a known type, exactly its fields, each of
+ * the right kind and in its list. Strict mode should already ensure this; the server does not rely on it.
+ * The browser then checks the bounds (app/src/assist/validate.ts).
+ */
+export function fitsActionSchema(a: unknown): boolean {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return false;
+  const o = a as Record<string, unknown>;
+  const s = (ACTION_SCHEMAS as ActionSchema[]).find((x) => x.properties.type.const === o.type);
+  if (!s) return false;
+  const keys = Object.keys(o);
+  if (keys.length !== s.required.length || !s.required.every((k) => Object.prototype.hasOwnProperty.call(o, k))) return false;
+  return s.required.every((k) => {
+    const p = s.properties[k];
+    if ('const' in p) return o[k] === p.const;
+    if (p.enum && !p.enum.includes(o[k])) return false;
+    const types = Array.isArray(p.type) ? p.type : p.type ? [p.type] : [];
+    return types.some((t) => fitsType(o[k], t));
+  });
+}
+
+/** The tool's input: at most 12 actions that fit the schema, and the reply cut to 600 characters. */
 export function readToolInput(input: unknown): { actions: unknown[]; reply: string } | null {
   if (!input || typeof input !== 'object') return null;
   const o = input as { actions?: unknown; reply?: unknown };
   if (!Array.isArray(o.actions) || typeof o.reply !== 'string') return null;
-  return { actions: o.actions.slice(0, 12), reply: o.reply.slice(0, 600) };
+  return { actions: o.actions.slice(0, 12).filter(fitsActionSchema), reply: o.reply.slice(0, 600) };
 }
