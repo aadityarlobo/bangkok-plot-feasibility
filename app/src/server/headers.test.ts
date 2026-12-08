@@ -25,7 +25,8 @@ describe('vercel.json headers', () => {
 
   it("allows index.html's inline theme script by its hash", () => {
     const html = readFileSync(new URL('app/index.html', root), 'utf8');
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    // The browser hashes the script after HTML's newline normalisation (CRLF becomes LF); so does this.
+    const scripts = [...html.replace(/\r\n?/g, '\n').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     expect(scripts.length).toBe(1);
     const hash = `'sha256-${createHash('sha256').update(scripts[0]).digest('base64')}'`;
     expect(directive('script-src')).toBe(`script-src 'self' ${hash}`);
