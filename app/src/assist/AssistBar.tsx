@@ -215,7 +215,7 @@ export function AssistBar({ bundle, layout, theme, sheetFull }: { bundle: SiteBu
           enterKeyHint="send"
           autoComplete="off"
           maxLength={MAX_TEXT}
-          placeholder={speech.listening ? 'Listening' : phone ? 'A change or a question' : 'A change or a question, such as: make it an office'}
+          placeholder={speech.listening ? 'Listening' : phone ? (canSpeak ? 'Say or type' : 'Type a change or a question') : 'A change or a question, such as: make it an office'}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onFocus={() => setFocused(true)}

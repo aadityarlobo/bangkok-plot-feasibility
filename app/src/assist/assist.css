@@ -97,7 +97,17 @@
 }
 
 .app.is-phone .assist-out {
-  max-height: 28dvh;
+  max-height: 24dvh;
+}
+
+.app.is-phone .assist-reply {
+  font-size: 14px;
+}
+
+.app.is-phone .assist-asked {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .assist-out-head {
