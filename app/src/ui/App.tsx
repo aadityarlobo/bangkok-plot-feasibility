@@ -8,6 +8,7 @@ import { useCaseStore } from '../state/store';
 import { useResultsStore } from '../state/results';
 import { useViewStore } from '../state/view';
 import { usePanels } from '../state/panels';
+import { usePending } from '../state/pending';
 import { PanelLeftIcon, PanelRightIcon } from './icons';
 import { AssistBar } from '../assist/AssistBar';
 import { useUrlSync } from '../state/useUrlSync';
@@ -83,7 +84,10 @@ export function App() {
   const showRight = layout === 'wide' && closed;
 
   useEffect(() => {
-    if (bundle) useCaseStore.getState().setSite(bundle.site);
+    if (bundle) {
+      useCaseStore.getState().setSite(bundle.site);
+      usePending.getState().setReady('site');
+    }
   }, [bundle]);
   useUrlSync(bundle ? bundle.meta.fetchedAt : null);
   useShortcuts();

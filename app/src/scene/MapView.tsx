@@ -13,6 +13,7 @@ import { resolveEdges } from '../data/resolve';
 import { edgesFor } from '../state/edgeCache';
 import { MERGE_DISTANCE_M } from '../state/plotEdits';
 import { useDrawFlow } from '../state/drawFlow';
+import { usePending } from '../state/pending';
 import { useCaseStore, type CaseState } from '../state/store';
 import { DRAW_MIN_ZOOM, DRAW_ZOOM, useViewStore } from '../state/view';
 import { inZone } from '../state/drawCheck';
@@ -103,6 +104,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
     const { map } = ctl;
     let coverTimer: number | undefined;
     const offFirstFrame = whenFirstFrame(map, () => {
+      usePending.getState().setReady('map');
       setCover('fading');
       coverTimer = window.setTimeout(() => setCover('gone'), COVER_FADE_MS);
     });

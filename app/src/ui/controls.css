@@ -432,3 +432,9 @@
 .nowrap {
   white-space: nowrap;
 }
+
+/* A plot button pressed before the tool is ready: looks unavailable, but takes the press and runs it later. */
+.button.is-waiting {
+  opacity: 0.45;
+  cursor: progress;
+}
