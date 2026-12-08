@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LngLat } from '../types';
 import { lngLatArea, makeProjection } from '../data/geo';
-import { bearingFromRoad, insetMulti, linesOutsideCircle, ringCircle, stackEdges } from './geometry';
+import { bearingFromRoad, insetMulti, linesOutsideCircle, orbitCentre, ringCircle, stackEdges } from './geometry';
 
 const origin: LngLat = [100.57, 13.73];
 const proj = makeProjection(origin);
@@ -74,5 +74,26 @@ describe('bearingFromRoad', () => {
     expect(bearingFromRoad(rect(20, 10, true), [1], 0)).toBeCloseTo(-90, 6);
     expect(bearingFromRoad(rect(20, 10, true), [3], 0)).toBeCloseTo(90, 6);
     expect(bearingFromRoad(ring, [])).toBeNull();
+  });
+});
+
+describe('orbitCentre', () => {
+  const target: LngLat = [100.57, 13.73];
+  const proj = makeProjection(target);
+  it('keeps the plot on the same spot of the screen while the view turns', () => {
+    // The centre 100 m north of the plot, facing north: the plot sits below the centre on screen.
+    const centre = proj.toLngLat([0, 100]);
+    // Facing east, the plot must still sit below the centre: the centre is now 100 m east of it.
+    const [x, y] = proj.toXY(orbitCentre(centre, target, 0, 90));
+    expect(x).toBeCloseTo(100, 3);
+    expect(y).toBeCloseTo(0, 3);
+  });
+  it('goes all the way round', () => {
+    const centre = proj.toLngLat([30, -40]);
+    let c = centre;
+    for (let b = 0; b < 360; b += 15) c = orbitCentre(c, target, b, b + 15);
+    const [x, y] = proj.toXY(c);
+    expect(x).toBeCloseTo(30, 3);
+    expect(y).toBeCloseTo(-40, 3);
   });
 });

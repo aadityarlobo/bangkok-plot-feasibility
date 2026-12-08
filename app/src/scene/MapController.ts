@@ -4,7 +4,7 @@
 //   fitTo(points), resetView(), setPlot(view), setGhosts(ids)
 // The style is loaded once with both themes' base maps in it; a theme change recolours in place.
 
-import { Map as MlMap, setWorkerUrl } from 'maplibre-gl';
+import { LngLat as MlLngLat, Map as MlMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { LngLat } from '../types';
 import type { SiteBundle } from '../data/load';
@@ -13,7 +13,7 @@ import type { Theme } from '../state/theme';
 import { mixPalette, readPalette, type ColourToken, type Palette } from './colours';
 import { addBuildingLayers, addGroundLayers, addLabelLayers, LAYER, recolourContext, setBuildingsOpacity, setFlatBuildings, setGhosts } from './contextLayers';
 import { loadBasemaps, mergeStyles, setFade, showTheme, STYLE_URLS, warmUp, type Basemap } from './basemap';
-import { bearingFromRoad, linesOutsideCircle } from './geometry';
+import { bearingFromRoad, linesOutsideCircle, orbitCentre } from './geometry';
 import { makeProjection } from '../data/geo';
 import { roadLabelData, siteGeoJson } from './geojson';
 import { Overlay3D, OVERLAY_LAYER, type OverlayPart } from './overlay3d';
@@ -31,13 +31,8 @@ const REFIT_WINDOW = 2500;
 const EARTH = 40075016.686;
 
 export const PITCH_3D = 55;
-/** Tilt range for orbiting the plot, degrees. */
-export const ORBIT_PITCH = { min: 20, max: 70 } as const;
-/** Degrees of turn per pixel dragged across, and of tilt per pixel dragged up or down. */
-const TURN_PER_PX = 0.4;
-const TILT_PER_PX = 0.25;
-/** A drag shorter than this, in pixels, is still a click. */
-const CLICK_TOLERANCE = 3;
+/** Tilt range for the tilt keys and the compass, degrees. */
+export const ORBIT_PITCH = { min: 0, max: 70 } as const;
 /** One press of the Turn buttons, and of the left and right keys; one press of the up and down keys. */
 export const TURN_STEP = 45;
 const KEY_TURN = 15;
@@ -67,9 +62,14 @@ export class MapController {
   private beforeDraw: { pitch: number; bearing: number } | null = null;
   /** Centre of the plot: what a plain drag turns the view around, in 3D once a plot exists. */
   private orbitTarget: LngLat | null = null;
-  private orbitDrag: { x: number; y: number; startX: number; startY: number; mode: 'orbit' | 'pan'; moved: boolean; touch: boolean } | null = null;
+  /** True while the user turns the view (right-drag, Ctrl-drag, two fingers, the compass): it turns about the plot. */
+  private userTurn = false;
+  /** True while the compass is held: its turns end only when it is let go. */
+  private compassHeld = false;
+  /** The bearing the present movement started from. */
+  private turnFrom = BEARING;
   private readonly orbitOff: (() => void)[] = [];
-  /** Called once per drag that turns the view (for the first-use hint). */
+  /** Called when the user first drags, turns or tilts the map (for the first-use hint). */
   onOrbit: (() => void) | null = null;
   private readonly solids = new Map<string, SolidSet>();
   private padding: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -283,98 +283,64 @@ export class MapController {
     this.map.easeTo({ pitch, duration: reducedMotion() ? 0 : 200 });
   }
 
-  /** Turns and tilts at once, keeping the plot's centre on the same spot of the screen. */
-  private orbitBy(dBearing: number, dPitch: number): void {
-    const t = this.orbitTarget;
-    const before = t ? this.map.project(t) : null;
-    const pitch = Math.min(ORBIT_PITCH.max, Math.max(ORBIT_PITCH.min, this.map.getPitch() + dPitch));
-    this.map.jumpTo({ bearing: this.map.getBearing() + dBearing, pitch });
-    if (t && before) {
-      const after = this.map.project(t);
-      this.map.panBy([after.x - before.x, after.y - before.y], { duration: 0 });
+  /**
+   * Turns and tilts by a drag of the compass, about the plot. `start` begins a drag and `end` ends it, so a
+   * turn that carries on is not mistaken for a later camera move.
+   */
+  compassTurn(dBearing: number, dPitch: number, phase: 'start' | 'move' | 'end'): void {
+    if (phase === 'start') {
+      this.map.stop();
+      this.lastFit = null;
+      this.userTurn = true;
+      this.compassHeld = true;
+      this.onOrbit?.();
+      return;
     }
+    if (phase === 'end') {
+      this.userTurn = false;
+      this.compassHeld = false;
+      return;
+    }
+    const pitch = Math.min(ORBIT_PITCH.max, Math.max(ORBIT_PITCH.min, this.map.getPitch() + dPitch));
+    this.turnFrom = this.map.getBearing();
+    this.map.jumpTo({ bearing: this.map.getBearing() + dBearing, pitch });
   }
 
   /**
-   * In 3D with a plot: a plain drag (one finger on touch) orbits the plot; right-drag and Shift-drag pan.
-   * Two fingers stay with the map: pan, pinch and twist. The plot's corner and edge handles sit outside
-   * the canvas and stop their own events, so dragging them never orbits.
+   * The map's own handlers move it: a plain drag (one finger) pans; right-drag or Ctrl-drag (two fingers)
+   * turns and tilts; the wheel and a pinch zoom. While the user turns the view with a plot on the map, the
+   * turn is made about the plot (transformCameraUpdate moves the centre round it), so every side of the
+   * building can be reached without losing it. The arrow keys turn and tilt too.
    */
   private installOrbit(): void {
-    const canvas = this.map.getCanvas();
     const container = this.map.getCanvasContainer();
-    const move = (x: number, y: number) => {
-      const d = this.orbitDrag;
-      if (!d) return;
-      if (!d.moved && Math.hypot(x - d.startX, y - d.startY) < CLICK_TOLERANCE) return;
-      const dx = x - d.x;
-      const dy = y - d.y;
-      d.x = x;
-      d.y = y;
-      if (!d.moved && d.mode === 'orbit') this.onOrbit?.();
-      d.moved = true;
-      if (d.mode === 'orbit') this.orbitBy(dx * TURN_PER_PX, -dy * TILT_PER_PX);
-      else this.map.panBy([-dx, -dy], { duration: 0 });
+    this.map.dragRotate.enable();
+    this.map.touchZoomRotate.enable();
+    this.map.touchZoomRotate.enableRotation();
+    this.map.setTransformCameraUpdate((next) => {
+      const t = this.orbitTarget;
+      if (!this.userTurn || !t || this.drawMode) return {};
+      // A movement goes on from the camera it started with, so the turn is measured from there.
+      const from = this.turnFrom;
+      if (Math.abs(next.bearing - from) < 1e-9) return {};
+      const c = orbitCentre([next.center.lng, next.center.lat], t, from, next.bearing);
+      return { center: new MlLngLat(c[0], c[1]) };
+    });
+    const onTurnStart = (e: { originalEvent?: Event }) => {
+      if (!e.originalEvent) return;
+      this.userTurn = true;
     };
-    const onMouseMove = (e: MouseEvent) => move(e.clientX, e.clientY);
-    const swallowClick = (e: MouseEvent) => {
-      e.stopPropagation();
-      e.preventDefault();
+    // A turn that carries on after release ends with the move.
+    const onMoveEnd = () => {
+      this.turnFrom = this.map.getBearing();
+      if (!this.compassHeld) this.userTurn = false;
     };
-    const onMouseUp = () => {
-      const d = this.orbitDrag;
-      this.orbitDrag = null;
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      // The map never saw the press, so it would call any release a click: after a drag, drop that click.
-      if (d?.moved) {
-        canvas.addEventListener('click', swallowClick, { capture: true, once: true });
-        window.setTimeout(() => canvas.removeEventListener('click', swallowClick, { capture: true }), 0);
-      }
+    this.map.on('rotatestart', onTurnStart);
+    this.map.on('moveend', onMoveEnd);
+    const onFirst = (e: { originalEvent?: Event }) => {
+      if (e.originalEvent) this.onOrbit?.();
     };
-    const onMouseDown = (e: MouseEvent) => {
-      if (!this.orbiting) return;
-      const pan = e.button === 2 || (e.button === 0 && e.shiftKey);
-      if (e.button !== 0 && !pan) return;
-      e.stopPropagation();
-      e.preventDefault();
-      this.map.stop();
-      this.lastFit = null;
-      this.orbitDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, mode: pan ? 'pan' : 'orbit', moved: false, touch: false };
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
-      // Focus the map, so the arrow keys turn it next.
-      container.focus({ preventScroll: true });
-    };
-    const onContextMenu = (e: MouseEvent) => {
-      if (this.orbiting) e.preventDefault();
-    };
-    const onTouchStart = (e: TouchEvent) => {
-      if (!this.orbiting) return;
-      if (e.touches.length !== 1) {
-        // A second finger: the map takes over (pan, pinch, twist).
-        this.orbitDrag = null;
-        return;
-      }
-      e.stopPropagation();
-      const t = e.touches[0];
-      this.map.stop();
-      this.lastFit = null;
-      this.orbitDrag = { x: t.clientX, y: t.clientY, startX: t.clientX, startY: t.clientY, mode: 'orbit', moved: false, touch: true };
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      const d = this.orbitDrag;
-      if (!d || !d.touch || e.touches.length !== 1) return;
-      e.stopPropagation();
-      e.preventDefault();
-      move(e.touches[0].clientX, e.touches[0].clientY);
-    };
-    const onTouchEnd = (e: TouchEvent) => {
-      if (this.orbitDrag?.touch && e.touches.length === 0) {
-        if (this.orbitDrag.moved) e.stopPropagation();
-        this.orbitDrag = null;
-      }
-    };
+    for (const ev of ['dragstart', 'rotatestart', 'pitchstart'] as const) this.map.on(ev, onFirst);
     const onKey = (e: KeyboardEvent) => {
       if (!this.orbiting || e.altKey || e.ctrlKey || e.metaKey) return;
       const turn = e.key === 'ArrowLeft' ? -KEY_TURN : e.key === 'ArrowRight' ? KEY_TURN : 0;
@@ -385,23 +351,12 @@ export class MapController {
       if (turn) this.turnBy(turn);
       else this.tiltBy(tilt);
     };
-    canvas.addEventListener('mousedown', onMouseDown);
-    canvas.addEventListener('contextmenu', onContextMenu);
-    canvas.addEventListener('touchstart', onTouchStart, { passive: true });
-    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
-    canvas.addEventListener('touchend', onTouchEnd);
-    canvas.addEventListener('touchcancel', onTouchEnd);
     container.addEventListener('keydown', onKey, { capture: true });
     this.orbitOff.push(() => {
-      canvas.removeEventListener('mousedown', onMouseDown);
-      canvas.removeEventListener('contextmenu', onContextMenu);
-      canvas.removeEventListener('touchstart', onTouchStart);
-      canvas.removeEventListener('touchmove', onTouchMove);
-      canvas.removeEventListener('touchend', onTouchEnd);
-      canvas.removeEventListener('touchcancel', onTouchEnd);
+      this.map.off('rotatestart', onTurnStart);
+      this.map.off('moveend', onMoveEnd);
+      for (const ev of ['dragstart', 'rotatestart', 'pitchstart'] as const) this.map.off(ev, onFirst);
       container.removeEventListener('keydown', onKey, { capture: true });
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
     });
   }
 
@@ -647,7 +602,8 @@ export class MapController {
 
   resetNorth(): void {
     this.lastFit = null;
-    this.map.easeTo({ bearing: 0, duration: reducedMotion() ? 0 : 300 });
+    const around = this.orbitTarget && !this.drawMode ? { lng: this.orbitTarget[0], lat: this.orbitTarget[1] } : undefined;
+    this.map.easeTo({ bearing: 0, around, duration: reducedMotion() ? 0 : 300 });
   }
 
   /** Loads the base map once, with both themes in it; the theme is never switched by reloading it. */

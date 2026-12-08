@@ -60,7 +60,7 @@ export function DrawBar() {
     const t = window.setTimeout(() => setTip(false), 4000);
     return () => window.clearTimeout(t);
   }, [drawing]);
-  // The orbit tip: once a result is shown in 3D, until the first drag that turns the view or 6 s.
+  // The view tip: once a result is shown in 3D, until the first drag of the map or 6 s.
   const orbitTip = !drawing && !tip && hasResult && dimension === '3d' && !orbitTipDone;
   useEffect(() => {
     if (!orbitTip) return;
@@ -77,7 +77,7 @@ export function DrawBar() {
     }
     return orbitTip ? (
       <div className="draw-bar glass is-tip is-orbit-tip" role="status">
-        <p className="draw-text">{coarse() ? 'Drag to turn the view. Use two fingers to move the map.' : 'Drag to turn the view. Right-drag to move the map.'}</p>
+        <p className="draw-text">{coarse() ? 'Drag to move the map. Turn or tilt it with two fingers.' : 'Drag to move the map. Right-drag or Ctrl-drag to turn it, or drag the compass.'}</p>
       </div>
     ) : null;
   }

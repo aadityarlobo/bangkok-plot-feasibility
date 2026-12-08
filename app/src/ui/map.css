@@ -609,3 +609,15 @@
   flex: 1 1 100%;
   justify-content: flex-end;
 }
+
+/* The compass needle turns with the map; the button can be dragged to turn the view. */
+.map-compass {
+  touch-action: none;
+  cursor: grab;
+}
+.map-compass:active {
+  cursor: grabbing;
+}
+.map-compass-needle {
+  display: inline-flex;
+}
