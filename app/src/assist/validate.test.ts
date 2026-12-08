@@ -77,6 +77,7 @@ describe('checkAction', () => {
 describe('readReply', () => {
   it('reads the shape and keeps the reply as plain text', () => {
     expect(readReply({ actions: [], reply: '  Hello  ' })).toEqual({ actions: [], reply: 'Hello' });
+    expect(readReply({ actions: [], reply: '""' })).toEqual({ actions: [], reply: '' });
     expect(readReply({ actions: 'x', reply: '' })).toBeNull();
     expect(readReply({ reply: '' })).toBeNull();
     expect(readReply(null)).toBeNull();

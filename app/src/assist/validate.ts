@@ -135,5 +135,7 @@ export interface AssistReply {
 /** The reply from /api/assist, checked for shape; the reply text is kept as plain text, cut to 600 characters. */
 export function readReply(v: unknown): AssistReply | null {
   if (!isObj(v) || !Array.isArray(v.actions) || typeof v.reply !== 'string') return null;
-  return { actions: v.actions.slice(0, 12), reply: v.reply.trim().slice(0, 600) };
+  const reply = v.reply.trim();
+  // A model asked for an empty reply sometimes writes the quote marks themselves.
+  return { actions: v.actions.slice(0, 12), reply: /^["'“”]{0,2}$/.test(reply) ? '' : reply.slice(0, 600) };
 }
