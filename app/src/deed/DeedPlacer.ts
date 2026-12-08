@@ -28,6 +28,8 @@ export const DEED_HINT = {
 export class DeedPlacer {
   private proj: Projection | null = null;
   private last: LngLat | null = null;
+  /** A mouse has hovered the map since placing began; until then the plot follows the map's centre. */
+  private hovered = false;
   private readonly unsubscribe: () => void;
   private readonly map: MlMap;
   private readonly getIndex: () => SnapIndex | null;
@@ -40,13 +42,28 @@ export class DeedPlacer {
     this.getIndex = getIndex;
     this.onPreview = onPreview;
     // The turn buttons move the plot under a still pointer.
-    this.unsubscribe = useDeedStore.subscribe((s, prev) => {
-      if (s.turnDeg !== prev.turnDeg && this.active()) this.move(this.last ?? this.centre());
+    const unsub = useDeedStore.subscribe((s, prev) => {
+      if (s.turnDeg !== prev.turnDeg && this.active()) this.move(this.hovered && this.last ? this.last : this.centre());
     });
+    // On a touch screen nothing hovers: the plot stays in the middle of the open map while it is moved.
+    const onMapMove = () => {
+      if (this.active() && !this.hovered) this.move(this.centre());
+    };
+    map.on('move', onMapMove);
+    this.unsubscribe = () => {
+      unsub();
+      map.off('move', onMapMove);
+    };
   }
 
   destroy(): void {
     this.unsubscribe();
+  }
+
+  /** The mouse moved over the map. */
+  hover(raw: LngLat): void {
+    this.hovered = true;
+    this.move(raw);
   }
 
   active(): boolean {
@@ -58,13 +75,19 @@ export class DeedPlacer {
   reset(): void {
     this.proj = null;
     this.last = null;
+    this.hovered = false;
     this.onPreview(null);
   }
 
+  /** The middle of the open map (clear of panels), as the keyboard cross uses. */
   private centre(): LngLat {
-    const c = this.map.getCenter();
-    return [c.lng, c.lat];
+    const c = this.freeCentre?.() ?? null;
+    const ll = c ? this.map.unproject([c.x, c.y]) : this.map.getCenter();
+    return [ll.lng, ll.lat];
   }
+
+  /** Set by the map view: the screen point in the middle of the open map. */
+  freeCentre: (() => { x: number; y: number }) | null = null;
 
   private compute(raw: LngLat) {
     const d = useDeedStore.getState();

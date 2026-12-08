@@ -186,4 +186,4 @@ useCaseStore.subscribe((s, prev) => {
 });
 
 // For the headless checks only.
-if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__deedStore = useDeedStore;
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__deedStore = useDeedStore;

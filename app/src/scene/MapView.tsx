@@ -112,6 +112,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
       preview = p;
       ctl.setPlot(plotView(store(), pointer, preview));
     });
+    placer.freeCentre = () => ctl.freeCentre();
     // For the headless checks only: the drawing tools (pointer-move timing) and the plot as the app reads it.
     if (import.meta.env.DEV) {
       const w = window as unknown as Record<string, unknown>;
@@ -234,9 +235,10 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
         else map.doubleClickZoom.enable();
       }
       if (s.drawing && s.drawWay === 'deed' && (!prev.drawing || prev.drawWay !== 'deed')) {
-        // The deed plot shows at once, in the middle of the map, so a phone can see it before the tap.
-        const c = map.getCenter();
-        placer.move([c.lng, c.lat]);
+        // The deed plot shows at once, in the middle of the open map, so a phone can see it before the tap.
+        const c = ctl.freeCentre();
+        const ll = map.unproject([c.x, c.y]);
+        placer.move([ll.lng, ll.lat]);
       }
       if (fit) {
         // Look at the plot from across its road, unless another side has fewer and lower buildings in front.
@@ -294,7 +296,7 @@ export function MapView({ bundle, theme, padding, onController }: Props) {
           ctl.setPlot(plotView(s, pointer, preview));
           tools.lastMoveMs = performance.now() - t0;
         } else if (s.drawWay === 'building') tools.buildingMove(raw);
-        else if (s.drawWay === 'deed') placer.move(raw);
+        else if (s.drawWay === 'deed') placer.hover(raw);
       } else if (map.getLayer(PLOT_LAYER.hit)) {
         const over = map.queryRenderedFeatures(e.point, { layers: [PLOT_LAYER.hit] }).length > 0;
         map.getCanvas().style.cursor = over ? 'pointer' : '';
