@@ -41,9 +41,14 @@ function err(res: FakeRes) {
   return JSON.parse(res.body ?? '{}').error as { code: string; message: string };
 }
 
-beforeEach(() => resetGuard());
+// These requests carry X-Forwarded-For as Vercel sets it; off Vercel the header is not believed (security.test.ts).
+beforeEach(() => {
+  resetGuard();
+  process.env.VERCEL = '1';
+});
 afterEach(() => {
   vi.useRealTimers();
+  delete process.env.VERCEL;
   delete process.env.PLOT_AI_GLOBAL_PER_HOUR;
 });
 
@@ -104,7 +109,9 @@ describe('guard', () => {
     expect(await guard(byReferer, fakeRes(), OPTS)).not.toBeNull();
 
     expect(await guard(req({ h: { origin: 'http://localhost:5302', host: 'localhost:5302' } }), fakeRes(), OPTS)).not.toBeNull();
-    expect(await guard(req({ h: { origin: 'http://127.0.0.1:4173' } }), fakeRes(), OPTS)).not.toBeNull();
+    expect(await guard(req({ h: { origin: 'http://127.0.0.1:4173', host: '127.0.0.1:4173' } }), fakeRes(), OPTS)).not.toBeNull();
+    // The local machine is not this site when the request went to a real host.
+    expect(await guard(req({ h: { origin: 'http://127.0.0.1:4173' } }), fakeRes(), OPTS)).toBeNull();
     // A look-alike host is not the same host.
     expect(await guard(req({ h: { origin: 'https://plot.example.evil.com' } }), fakeRes(), OPTS)).toBeNull();
   });

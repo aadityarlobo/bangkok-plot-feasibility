@@ -28,6 +28,38 @@ export const FAILURE: Record<ClaudeFailure, { status: number; message: string }>
   overloaded: { status: 503, message: 'The assistant is busy. Try again shortly.' },
 };
 
+const URL_COUNT = 'https://api.anthropic.com/v1/messages/count_tokens';
+
+/**
+ * How many input tokens a request would cost, from Anthropic's token counting endpoint (free of charge).
+ * Used before a call whose size the server cannot see, such as a PDF's pages.
+ */
+export async function countTokens(r: Omit<ClaudeRequest, 'max_tokens'>): Promise<{ ok: true; tokens: number } | { ok: false; code: ClaudeFailure }> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return { ok: false, code: 'not_configured' };
+  const body: Record<string, unknown> = { model: r.model, messages: r.messages };
+  if (r.system !== undefined) body.system = r.system;
+  if (r.tools !== undefined) body.tools = r.tools;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), r.timeoutMs ?? 10_000);
+  try {
+    const resp = await fetch(URL_COUNT, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    if (resp.status === 429 || resp.status === 529 || resp.status === 503) return { ok: false, code: 'overloaded' };
+    if (!resp.ok) return { ok: false, code: 'upstream' };
+    const data = (await resp.json()) as { input_tokens?: unknown };
+    return typeof data.input_tokens === 'number' && Number.isFinite(data.input_tokens) ? { ok: true, tokens: data.input_tokens } : { ok: false, code: 'upstream' };
+  } catch {
+    return { ok: false, code: ctrl.signal.aborted ? 'timeout' : 'upstream' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function callClaude(r: ClaudeRequest): Promise<ClaudeResult> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return { ok: false, code: 'not_configured' };

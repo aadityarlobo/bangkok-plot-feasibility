@@ -4,7 +4,7 @@
 
 import { guard } from './_lib/guard';
 import { callClaude, FAILURE } from './_lib/claude';
-import { sendError, sendJson, type ApiRequest, type ApiResponse } from './_lib/http';
+import { safely, sendError, sendJson, type ApiRequest, type ApiResponse } from './_lib/http';
 import { ASSIST_TOOL, readToolInput, TOOL_NAME } from './_lib/assist/schema';
 import { SYSTEM_PROMPT, userMessage } from './_lib/assist/prompt';
 
@@ -12,7 +12,7 @@ export const MAX_TEXT_CHARS = 500;
 export const MAX_CONTEXT_BYTES = 6 * 1024;
 const DEFAULT_MODEL = 'claude-haiku-5-5';
 
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
+async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   const g = await guard(req, res, { name: 'assist', perHour: 60, maxBodyBytes: 10 * 1024 });
   if (!g) return;
 
@@ -42,3 +42,5 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   if (!out) return sendError(res, 502, 'upstream', FAILURE.upstream.message);
   sendJson(res, 200, { actions: out.actions, reply: out.reply, usage: r.usage });
 }
+
+export default safely(handler);

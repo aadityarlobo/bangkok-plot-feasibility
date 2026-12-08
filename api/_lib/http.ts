@@ -28,6 +28,24 @@ export function sendError(res: ApiResponse, status: number, code: string, messag
   sendJson(res, status, { error: { code, message } });
 }
 
+/**
+ * Wraps a handler so that anything it throws becomes the plain 500 reply. The error is not logged: it
+ * could quote part of the request (a JSON parser's message does).
+ */
+export function safely(fn: (req: ApiRequest, res: ApiResponse) => Promise<void>): (req: ApiRequest, res: ApiResponse) => Promise<void> {
+  return async (req, res) => {
+    try {
+      await fn(req, res);
+    } catch {
+      try {
+        sendError(res, 500, 'internal', 'Something went wrong. Try again.');
+      } catch {
+        // The reply was already under way; nothing more can be said.
+      }
+    }
+  };
+}
+
 export function header(req: ApiRequest, name: string): string | undefined {
   const v = req.headers[name.toLowerCase()];
   return Array.isArray(v) ? v[0] : v;
