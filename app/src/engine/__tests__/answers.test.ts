@@ -84,3 +84,11 @@ describe('a bonus that buys a design nothing says so (DECISIONS 64)', () => {
     expect(a.notes.some((n) => n.includes('bonus adds no floor area'))).toBe(false);
   });
 });
+
+describe('the affordable housing bonus is worded for an office (DECISIONS 65)', () => {
+  it('an office on the example with 20% affordable is asked for homes inside the office building', () => {
+    const r = evaluate(engineInput({ ...caseFromLink(EXAMPLE_LINK), buildingType: 'office', bonusPct: 20, bonusRoute: 'affordable' }), SITE_DATA);
+    // Extra floor area 1,753.6 x 8 x 0.2 = 2,805.76 sq m; / 4 = 701.44, rounded up to 702 sq m.
+    expect(r.bonus?.condition).toBe('Set aside at least 702 sq m of this office building as homes for low-income households (extra floor area 2,806 sq m / 4).');
+  });
+});

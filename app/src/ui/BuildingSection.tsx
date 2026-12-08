@@ -81,7 +81,7 @@ export function BuildingSection({ bonusCondition }: Props) {
           onChange={(v) => set('bonusRoute', v)}
           hint={
             <>
-              {ROUTE_TEXT[inputs.bonusRoute]}
+              {inputs.buildingType === 'office' && inputs.bonusRoute === 'affordable' ? 'Homes for low-income households inside the office building.' : ROUTE_TEXT[inputs.bonusRoute]}
               {bonusCondition ? <> {bonusCondition}</> : null}
             </>
           }
