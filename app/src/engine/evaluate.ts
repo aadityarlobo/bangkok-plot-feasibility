@@ -12,7 +12,7 @@ import type { MPoly } from './geom';
 import { heightAtSetback } from './height';
 import { ruleRows } from './rows';
 import { areaDown, areaR, fmtInt, h1, r2 } from './round';
-import { lowriseTrack, towerTrack } from './tracks';
+import { lowriseTrack, lowWideIfAlone, towerTrack } from './tracks';
 import type { TrackBuild } from './tracks';
 import type { Attribution, BonusFacts, Design, EngineResult, Limit, Note, PlotFacts, Problem, TrackId, TrackResult } from './types';
 import { validate } from './validate';
@@ -217,9 +217,11 @@ export function evaluate(input: EngineInput, site: EngineSite): EngineResult {
   if (problems.length) return invalid(input, problems);
   try {
     const env = buildEnv(input, site);
-    const low = explainEmpty(lowriseTrack(env));
-    const tower = explainEmpty(settleSmallTowers(env, towerTrack(env), low));
+    const low0 = lowriseTrack(env);
+    const tower0 = settleSmallTowers(env, towerTrack(env), low0);
     const offered = (t: TrackBuild): boolean => t.allowed && t.designs.some((d) => d.available && d.valid);
+    const low = explainEmpty(lowWideIfAlone(tower0, low0));
+    const tower = explainEmpty(tower0);
     const main = offered(tower) || (tower.allowed && !offered(low)) ? tower : low;
     const causes = {
       tower: tower.allowed ? causesOf(tower.stops[fillIndex(tower)], env.towerCap, tower.designs[fillIndex(tower)]) : [],

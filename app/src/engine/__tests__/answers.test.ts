@@ -1,0 +1,38 @@
+// The owner's and tester's hand-run answers, 8 Dec (DECISIONS 61 onwards).
+import { describe, expect, it } from 'vitest';
+import { evaluate } from '../evaluate';
+import type { Design, EngineResult } from '../types';
+import { caseFromLink, engineInput, SITE_DATA } from './sweep/site';
+
+const T = '&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60';
+/** 3,162.9 sq m on a 6 m soi: no tower, and D would be the same building as C. */
+export const WIDE_PLOT = '#v=1&d=2026-12-07&g=bkk2556&p=1005731200,137364890;5542,415;1298,-2645;-990,-1840;-1827,-778;-2172,833;-1662,1602&e=r@district:7251=6^-;n;n;n;n;n;n' + T;
+/** An L-shaped 451.2 sq m plot on an 8 m road. */
+export const L_PLOT = '#v=1&d=2026-12-07&g=bkk2556&p=1005751927,137381311;-324,2676;-1073,-281;162,-1278;-842,-78;149,-1107&e=r@basemap:45027=8^-;n;n;n;n;n' + T;
+
+export const fromLink = (link: string): EngineResult => evaluate(engineInput(caseFromLink(link)), SITE_DATA);
+const design = (r: EngineResult, id: string): Design => r.designs.find((d) => d.id === id)!;
+const offered = (d: Design): boolean => d.available && d.valid;
+
+describe('a second design is offered when only one would be (DECISIONS 61)', () => {
+  it('the 6 m soi plot offers C and "Low and wide": 5 floors instead of 7 for the same 9,999 sq m', () => {
+    const r = fromLink(WIDE_PLOT);
+    expect(r.plot?.area).toBe(3162.9);
+    expect(r.designs.filter(offered).map((d) => d.id)).toEqual(['C', 'D']);
+    const c = design(r, 'C');
+    const d = design(r, 'D');
+    expect([c.floorsCount, c.floorArea, c.floors[0].area]).toEqual([7, 9999, 1461]);
+    expect(d.name).toBe('Low and wide');
+    // 4 x 2,214 + 1,143 = 9,999 sq m on 5 floors: a larger plate, a lower building.
+    expect([d.floorsCount, d.floorArea, d.floors.map((f) => f.area)]).toEqual([5, 9999, [2214, 2214, 2214, 2214, 1143]]);
+    expect(d.height.roofDeck).toBeLessThan(c.height.roofDeck);
+    expect(d.checklist.every((row) => row.pass !== false)).toBe(true);
+    expect(d.limit?.short).toBe('Fewest floors for the same area');
+    expect(d.limit?.sentence).toMatch(/^The fewest floors that reach design C's 9,999 sq m: 5 floors instead of 7/);
+  });
+
+  it('the example plot still offers its own four designs, none of them "Low and wide"', () => {
+    const r = fromLink('#v=1&d=2026-12-07&g=bkk2556&p=1005769560,137364410;-392,3777;-3763,-116;335,-2271;343,-1916&e=r@main:642=15^16;n;n;n;n&t=c&f=3.2&r=1.2&b=0&br=n&s=75&k=1&fl=0&u=60');
+    expect(r.designs.map((d) => d.name)).toEqual(['Full block', 'Straight tower', 'Low-rise', 'Open low-rise']);
+  });
+});
