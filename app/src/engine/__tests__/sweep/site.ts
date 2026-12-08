@@ -2,7 +2,7 @@
 // resolveCase), so every case can be written as a link that reopens exactly the same engine input.
 
 import { readFileSync } from 'node:fs';
-import type { BonusPct, BonusRoute, BuildingType, CaseInputs, EdgeInput, EngineInput, LngLat, SiteData } from '../../../types';
+import type { BonusPct, BonusRoute, BuildingType, CaseInputs, EdgeInput, EngineInput, LngLat, SiteData, Aim } from '../../../types';
 import { DEFAULT_INPUTS } from '../../../types';
 import { parseNeighbours, parseRoads, parseStations, parseZone } from '../../../data/parse';
 import { resolveCase, resolveEdges } from '../../../data/resolve';
@@ -48,6 +48,8 @@ export interface Settings {
   countParking: boolean;
   fireLanePlanted: boolean;
   avgUnit: number;
+  /** What the designs aim for (absent: the most floor area). */
+  aim?: Aim;
 }
 
 /**

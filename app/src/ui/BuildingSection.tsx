@@ -1,7 +1,9 @@
-// What to build: building type, floor-to-floor height and the floor area bonus.
+// What to build: building type, what the designs aim for, floor-to-floor height and the floor area bonus.
 
 import type { ReactNode } from 'react';
-import type { BonusPct, BonusRoute, BuildingType } from '../types';
+import type { Aim, BonusPct, BonusRoute, BuildingType } from '../types';
+import { MODEL } from '../rules';
+import { fmtM1 } from '../engine/round';
 import { useCaseStore } from '../state/store';
 import { NumberField } from './controls/NumberField';
 import { Segmented } from './controls/Segmented';
@@ -11,6 +13,12 @@ const TYPES = [
   { value: 'condo', label: 'Condominium' },
   { value: 'office', label: 'Office' },
 ] as const satisfies readonly { value: BuildingType; label: string }[];
+
+const AIMS = (office: boolean) =>
+  [
+    { value: 'floorArea', label: 'Most floor area' },
+    { value: 'sellable', label: office ? 'Most lettable area' : 'Most sellable area' },
+  ] as const satisfies readonly { value: Aim; label: string }[];
 
 const BONUSES = [0, 5, 10, 15, 20].map((v) => ({ value: v as BonusPct, label: `${v}%` }));
 
@@ -41,6 +49,13 @@ export function BuildingSection({ bonusCondition }: Props) {
         <h2 id="building-heading" className="section-title">Building</h2>
       </div>
       <Segmented legend="Building type" value={inputs.buildingType} options={TYPES} onChange={(v) => set('buildingType', v)} />
+      <Segmented
+        legend="Aim for"
+        value={inputs.aim}
+        options={AIMS(inputs.buildingType === 'office')}
+        onChange={(v) => set('aim', v)}
+        hint={inputs.aim === 'sellable' ? `Floor more than ${fmtM1(inputs.usefulDepth ?? MODEL.usefulDepth[inputs.buildingType])} from an outside wall does not count. Set the depth in Assumptions.` : undefined}
+      />
       <NumberField
         label="Floor-to-floor height"
         value={inputs.floorHeight}

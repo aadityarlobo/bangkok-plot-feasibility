@@ -2,6 +2,7 @@
 // section drawn from the result, the checklist); page 2 has the working (plot, inputs, floor table, rules
 // with sources, credits). Shown in a dialog; printed from a plain copy outside the dialog (summary.css).
 
+import { MODEL } from '../rules';
 import { flushSync } from 'react-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CheckRow, Design, EngineResult } from '../engine';
@@ -218,10 +219,12 @@ function SummaryBody({ bundle }: { bundle: SiteBundle | null }) {
           <h2>Inputs and assumptions</h2>
           <dl className="summary-facts num">
             <div><dt>Building type</dt><dd>{office ? 'Office' : 'Condominium'}</dd></div>
+            <div><dt>Aim for</dt><dd>{input.aim === 'sellable' ? `Most ${office ? 'lettable' : 'sellable'} area` : 'Most floor area'}</dd></div>
             <div><dt>Floor to floor</dt><dd>{m1(input.floorHeight)}, assumed</dd></div>
             <div><dt>Roof allowance</dt><dd>{m1(input.roofAllowance)}, assumed</dd></div>
             <div><dt>Floor area bonus</dt><dd>{input.bonusPct}%{input.bonusPct ? `, ${ROUTE[input.bonusRoute]}` : ''}</dd></div>
             <div><dt>{office ? 'Lettable' : 'Sellable'} share</dt><dd>{Math.round(input.sellableShare * 100)}%, assumed</dd></div>
+            <div><dt>Useful floor depth</dt><dd>{m1(input.usefulDepth ?? MODEL.usefulDepth[input.buildingType])} from an outside wall, assumed</dd></div>
             {office ? null : <div><dt>Average unit</dt><dd>{sqm(input.avgUnit)}, assumed</dd></div>}
             <div><dt>Parking in floor area</dt><dd>{yes(input.countParking)}, our reading</dd></div>
             <div><dt>Fire lane counts as planted</dt><dd>{yes(input.fireLanePlanted)}, judgment call</dd></div>
