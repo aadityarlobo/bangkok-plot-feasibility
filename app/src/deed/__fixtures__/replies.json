@@ -1,0 +1,81 @@
+{
+ "page": {
+  "is_land_document": true,
+  "area_rai": 2,
+  "area_ngan": 3,
+  "area_wah": 94.7,
+  "scale_denominator": 1000,
+  "drawing_found": true,
+  "drawing_box": {
+   "left": 0.25,
+   "top": 0.26,
+   "right": 0.788,
+   "bottom": 0.551
+  }
+ },
+ "drawing": {
+  "drawing_found": true,
+  "corners": [
+   {
+    "x": 0.172,
+    "y": 0.212
+   },
+   {
+    "x": 0.715,
+    "y": 0.191
+   },
+   {
+    "x": 0.749,
+    "y": 0.708
+   },
+   {
+    "x": 0.233,
+    "y": 0.778
+   }
+  ],
+  "road_edge_start": 0,
+  "north_turn_deg": 0,
+  "edge_lengths_m": [
+   81.29,
+   57.74,
+   77.62,
+   62.71
+  ],
+  "scale_denominator": 1000
+ },
+ "pdfLike": {
+  "is_land_document": true,
+  "area_rai": 2,
+  "area_ngan": 3,
+  "area_wah": 94.7,
+  "scale_denominator": 1000,
+  "drawing_found": true,
+  "corners": [
+   {
+    "x": 0.323,
+    "y": 0.312
+   },
+   {
+    "x": 0.648,
+    "y": 0.305
+   },
+   {
+    "x": 0.67,
+    "y": 0.473
+   },
+   {
+    "x": 0.358,
+    "y": 0.496
+   }
+  ],
+  "road_edge_start": 0,
+  "north_turn_deg": 0,
+  "edge_lengths_m": [
+   81.29,
+   57.74,
+   77.62,
+   62.71
+  ]
+ },
+ "noCorners": null
+}
